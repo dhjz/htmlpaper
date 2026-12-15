@@ -1,0 +1,7 @@
+[build]
+  command = "npm --prefix worker install"
+  publish = "."
+  functions = "worker/netlify/functions"
+
+[functions]
+  node_bundler = "esbuild"

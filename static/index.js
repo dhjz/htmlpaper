@@ -3,8 +3,8 @@
 
   const { createApp, ref, reactive, computed, watch, onMounted, onBeforeUnmount, nextTick } = Vue;
 
-  // 部署后端 Worker 后可在此填入默认接口 Base URL（例如 https://xxx.workers.dev/api）
-  const DEFAULT_UPLOAD_API = '';
+  // 部署后端 Worker 后可在此填入默认接口 Base URL（Netlify 同域一体部署使用 '/api'）
+  const DEFAULT_UPLOAD_API = '/api';
 
   function getSavedApiBase() {
     try {
