@@ -1,17 +1,654 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>壁纸大全</title>
-    <link rel="stylesheet" href="static/index.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>壁纸大全 · Lumina Live Wallpapers</title>
+  <script>
+    (() => {
+      try {
+        const saved = localStorage.getItem('lumina-theme');
+        const theme = saved === 'dark' || saved === 'light' ? saved : 'light';
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (_) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="static/index.css" />
 </head>
 <body>
-    <div id="app">
-        <div class="main"></div>
-    </div>
-    
-    <script src="https://mirrors.sustech.edu.cn/cdnjs/ajax/libs/vue/3.5.22/vue.global.prod.js"></script>
-    <script src="static/index.js"></script>
+  <div id="app" v-cloak>
+    <!-- 顶部毛玻璃导航栏 -->
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#" @click.prevent="resetFilters">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="4" width="18" height="13" rx="3" />
+              <path d="M8 20h8M12 17v3" stroke-linecap="round" />
+              <circle cx="9.5" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
+              <path d="M6.5 14l3.5-3.2 2.8 2.4 2.7-3.2 2 4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </span>
+          <span class="brand-text">
+            <span class="brand-title">Lumina Wall</span>
+            <span class="brand-sub">HTML 动态壁纸画廊</span>
+          </span>
+        </a>
+
+        <div class="search-box" :class="{ focused: searchFocused }">
+          <svg class="search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="9" cy="9" r="6" />
+            <path d="M13.5 13.5L17 17" stroke-linecap="round" />
+          </svg>
+          <input
+            ref="searchInput"
+            v-model.trim="searchQuery"
+            type="text"
+            placeholder="搜索壁纸名称、风格或标签…"
+            aria-label="搜索壁纸"
+            @focus="searchFocused = true"
+            @blur="searchFocused = false"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="search-clear"
+            aria-label="清空搜索"
+            @click="searchQuery = ''"
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke-linecap="round" />
+            </svg>
+          </button>
+          <kbd v-else class="search-kbd">/</kbd>
+        </div>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            class="btn-upload-entry"
+            @click="openUploadModal"
+          >
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M10 13V4.5m0 0L6.5 8M10 4.5L13.5 8M4 15.5h12" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span>投稿壁纸</span>
+          </button>
+
+          <div class="theme-switch" role="group" aria-label="主题切换">
+            <button
+              type="button"
+              class="theme-btn"
+              :class="{ active: theme === 'light' }"
+              title="浅色模式"
+              @click="setTheme('light')"
+            >
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                <circle cx="10" cy="10" r="3.5" />
+                <path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M15.3 4.7L14 6M6 14l-1.3 1.3" stroke-linecap="round" />
+              </svg>
+              <span>浅色</span>
+            </button>
+            <button
+              type="button"
+              class="theme-btn"
+              :class="{ active: theme === 'dark' }"
+              title="深色模式"
+              @click="setTheme('dark')"
+            >
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M15.8 12.6A6.5 6.5 0 0 1 7.4 4.2a6.6 6.6 0 1 0 8.4 8.4z" stroke-linejoin="round" />
+              </svg>
+              <span>深色</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="main">
+      <!-- 极简高定 Hero -->
+      <section class="hero">
+        <div class="hero-eyebrow">
+          <span class="live-dot"></span>
+          <span>Live HTML Canvas Gallery · {{ totalCount }} 款实时渲染壁纸</span>
+        </div>
+        <h1 class="hero-title">让桌面成为流动的艺术画布</h1>
+        <p class="hero-desc">
+          无边框实时预览每一帧光影律动，支持沉浸式全屏观赏，一键打包为标准独立静态目录（含 index.html 与全部关联资源）下载使用。
+        </p>
+      </section>
+
+      <!-- 筛选与视图工具栏 -->
+      <section class="toolbar" aria-label="筛选与分页设置">
+        <div class="tag-list" role="tablist" aria-label="壁纸风格分类">
+          <button
+            type="button"
+            class="tag-pill"
+            :class="{ active: activeTag === 'ALL' }"
+            @click="selectTag('ALL')"
+          >
+            全部
+            <span class="tag-count">{{ allWallpapers.length }}</span>
+          </button>
+          <button
+            v-for="tag in availableTags"
+            :key="tag"
+            type="button"
+            class="tag-pill"
+            :class="{ active: activeTag === tag }"
+            @click="selectTag(tag)"
+          >
+            {{ tag }}
+          </button>
+        </div>
+
+        <div class="toolbar-meta">
+          <span class="result-summary">
+            <template v-if="filteredWallpapers.length > 0">
+              第 {{ pageRangeStart }}–{{ pageRangeEnd }} 项 · 共 {{ filteredWallpapers.length }} 项
+            </template>
+            <template v-else>共 0 项</template>
+          </span>
+          <label class="page-size-select">
+            <span>每页</span>
+            <select v-model.number="pageSize" aria-label="每页显示数量">
+              <option :value="6">6</option>
+              <option :value="9">9</option>
+              <option :value="12">12</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <!-- 加载状态 -->
+      <section v-if="loading" class="grid" aria-busy="true">
+        <div v-for="n in pageSize" :key="n" class="card card-skeleton">
+          <div class="preview-stage skeleton-shimmer"></div>
+          <div class="card-body">
+            <div class="skeleton-line w-60"></div>
+            <div class="skeleton-line w-90"></div>
+            <div class="skeleton-line w-40"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 错误提示 -->
+      <section v-else-if="loadError" class="empty-state">
+        <div class="empty-icon">!</div>
+        <h2>未能加载壁纸清单</h2>
+        <p>{{ loadError }}</p>
+        <button type="button" class="btn-primary" @click="fetchWallpapers">重新加载</button>
+      </section>
+
+      <!-- 空搜索结果 -->
+      <section v-else-if="filteredWallpapers.length === 0" class="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M16.5 16.5L21 21" stroke-linecap="round" />
+          </svg>
+        </div>
+        <h2>没有找到匹配的壁纸</h2>
+        <p>尝试更换关键词或清除分类筛选条件。</p>
+        <button type="button" class="btn-primary" @click="resetFilters">查看全部壁纸</button>
+      </section>
+
+      <!-- 壁纸卡片网格 -->
+      <section v-else class="grid" ref="gridEl">
+        <article
+          v-for="item in pagedWallpapers"
+          :key="item.path"
+          class="card"
+          :data-path="item.path"
+        >
+          <!-- 16:9 无边框 iframe 预览舞台 -->
+          <div
+            class="preview-stage"
+            role="button"
+            tabindex="0"
+            :aria-label="'全屏预览 ' + item.name"
+            @click="openPreview(item)"
+            @keydown.enter.prevent="openPreview(item)"
+            @keydown.space.prevent="openPreview(item)"
+          >
+            <div
+              v-if="!loadedFrames[item.path]"
+              class="preview-placeholder"
+              :class="{ 'is-loading': visibleFrames[item.path] }"
+            >
+              <span class="loader-ring"></span>
+              <span class="loader-text">{{ visibleFrames[item.path] ? '渲染画布中…' : '等待进入视口' }}</span>
+            </div>
+
+            <iframe
+              v-if="visibleFrames[item.path]"
+              class="wall-iframe"
+              :class="{ ready: loadedFrames[item.path] }"
+              :src="getWallpaperUrl(item)"
+              :title="item.name"
+              frameborder="0"
+              scrolling="no"
+              sandbox="allow-scripts"
+              @load="onIframeLoad(item.path)"
+            ></iframe>
+
+            <div class="preview-badges">
+              <span class="live-badge" :class="{ active: visibleFrames[item.path] && loadedFrames[item.path] }">
+                <span class="dot"></span>
+                LIVE
+              </span>
+              <span class="file-badge">
+                {{ item.fileCount || (item.files && item.files.length) || 1 }} 文件 · {{ formatSize(item.totalSize) }}
+              </span>
+            </div>
+
+            <div class="preview-hover-overlay">
+              <span class="hover-cta">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M3 7.5V4a1 1 0 0 1 1-1h3.5M12.5 3H16a1 1 0 0 1 1 1v3.5M17 12.5V16a1 1 0 0 1-1 1h-3.5M7.5 17H4a1 1 0 0 1-1-1v-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                点击全屏预览
+              </span>
+            </div>
+          </div>
+
+          <!-- 卡片元信息与操作 -->
+          <div class="card-body">
+            <div class="card-head">
+              <h2 class="card-title" :title="item.name">{{ item.name }}</h2>
+              <span class="card-slug">/{{ item.path }}</span>
+            </div>
+
+            <p class="card-desc" :title="item.desc">{{ item.desc }}</p>
+
+            <div class="card-tags">
+              <button
+                v-for="tag in item.tags"
+                :key="tag"
+                type="button"
+                class="mini-tag"
+                @click="selectTag(tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
+
+            <div class="card-actions">
+              <button
+                type="button"
+                class="btn-preview"
+                @click="openPreview(item)"
+              >
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M3 7.5V4a1 1 0 0 1 1-1h3.5M12.5 3H16a1 1 0 0 1 1 1v3.5M17 12.5V16a1 1 0 0 1-1 1h-3.5M7.5 17H4a1 1 0 0 1-1-1v-3.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>全屏预览</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn-download"
+                :disabled="downloadingPath === item.path"
+                @click="downloadWallpaper(item)"
+              >
+                <span v-if="downloadingPath === item.path" class="btn-spinner"></span>
+                <svg v-else viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M10 3v9.5m0 0l-3.5-3.5M10 12.5l3.5-3.5M4 15.5h12" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>
+                  {{ downloadingPath === item.path ? (downloadProgress ? downloadProgress + '%' : '打包中') : '下载 ZIP' }}
+                </span>
+              </button>
+
+              <a
+                class="btn-icon"
+                :href="getWallpaperUrl(item)"
+                target="_blank"
+                rel="noopener"
+                title="在新标签页打开独立页面"
+                aria-label="在新标签页打开独立页面"
+              >
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M11 4h5v5M16 4l-7 7M15 12v3a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 15V7a1.5 1.5 0 0 1 1.5-1.5H8.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- 分页导航 -->
+      <nav v-if="totalPages > 1" class="pagination" aria-label="壁纸分页">
+        <button
+          type="button"
+          class="page-btn page-nav"
+          :disabled="currentPage <= 1"
+          @click="goToPage(currentPage - 1)"
+        >
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M10 3.5L5.5 8l4.5 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>上一页</span>
+        </button>
+
+        <div class="page-numbers">
+          <template v-for="(p, idx) in paginationItems" :key="idx">
+            <span v-if="p === '...'" class="page-ellipsis">…</span>
+            <button
+              v-else
+              type="button"
+              class="page-btn"
+              :class="{ active: p === currentPage }"
+              :aria-current="p === currentPage ? 'page' : null"
+              @click="goToPage(p)"
+            >
+              {{ p }}
+            </button>
+          </template>
+        </div>
+
+        <button
+          type="button"
+          class="page-btn page-nav"
+          :disabled="currentPage >= totalPages"
+          @click="goToPage(currentPage + 1)"
+        >
+          <span>下一页</span>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </nav>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <span>Lumina Wall · 纯静态 HTML 动态壁纸画廊</span>
+        <span>解压下载的 ZIP 包后直接打开 index.html 或导入 Wallpaper Engine / Lively</span>
+      </div>
+    </footer>
+
+    <!-- 沉浸式全屏预览模态框 -->
+    <transition name="fade-scale">
+      <div
+        v-if="previewItem"
+        ref="previewOverlay"
+        class="fullscreen-modal"
+        :class="{ 'hud-hidden': hudHidden }"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="'全屏预览 ' + previewItem.name"
+        tabindex="-1"
+        @mousemove="wakeHud"
+        @touchstart="wakeHud"
+      >
+        <iframe
+          class="fullscreen-iframe"
+          :src="getWallpaperUrl(previewItem)"
+          :title="previewItem.name"
+          frameborder="0"
+          scrolling="no"
+          sandbox="allow-scripts allow-same-origin"
+        ></iframe>
+
+        <!-- 顶部右上角快捷关闭 -->
+        <button
+          type="button"
+          class="fs-close-top"
+          title="退出预览 (ESC)"
+          aria-label="退出预览"
+          @click="closePreview"
+        >
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M5 5l10 10M15 5L5 15" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <!-- 底部悬浮磨砂 HUD 胶囊 -->
+        <div
+          class="fs-hud"
+          @mouseenter="hudPinned = true"
+          @mouseleave="hudPinned = false; wakeHud()"
+        >
+          <div class="fs-info">
+            <span class="fs-index">{{ previewIndex + 1 }} / {{ filteredWallpapers.length }}</span>
+            <strong class="fs-title">{{ previewItem.name }}</strong>
+          </div>
+
+          <div class="fs-divider"></div>
+
+          <div class="fs-controls">
+            <button
+              type="button"
+              class="hud-btn"
+              title="上一张 (←)"
+              :disabled="filteredWallpapers.length <= 1"
+              @click="stepPreview(-1)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M12.5 4.5L7 10l5.5 5.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="hud-btn"
+              title="下一张 (→)"
+              :disabled="filteredWallpapers.length <= 1"
+              @click="stepPreview(1)"
+            >
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M7.5 4.5L13 10l-5.5 5.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="hud-btn"
+              :title="isNativeFullscreen ? '退出全屏 (F)' : '进入浏览器全屏 (F)'"
+              @click="toggleNativeFullscreen"
+            >
+              <svg v-if="!isNativeFullscreen" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M3 7.5V4a1 1 0 0 1 1-1h3.5M12.5 3H16a1 1 0 0 1 1 1v3.5M17 12.5V16a1 1 0 0 1-1 1h-3.5M7.5 17H4a1 1 0 0 1-1-1v-3.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <svg v-else viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M7.5 3v3.5a1 1 0 0 1-1 1H3M12.5 3v3.5a1 1 0 0 0 1 1H17M17 12.5h-3.5a1 1 0 0 0-1 1V17M3 12.5h3.5a1 1 0 0 1 1 1V17" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="hud-label">{{ isNativeFullscreen ? '退出全屏' : '原生全屏' }}</span>
+            </button>
+
+            <button
+              type="button"
+              class="hud-btn hud-btn-primary"
+              :disabled="downloadingPath === previewItem.path"
+              @click="downloadWallpaper(previewItem)"
+            >
+              <span v-if="downloadingPath === previewItem.path" class="btn-spinner"></span>
+              <svg v-else viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M10 3v9.5m0 0l-3.5-3.5M10 12.5l3.5-3.5M4 15.5h12" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span class="hud-label">{{ downloadingPath === previewItem.path ? '打包中…' : '下载壁纸' }}</span>
+            </button>
+
+            <a
+              class="hud-btn"
+              :href="getWallpaperUrl(previewItem)"
+              target="_blank"
+              rel="noopener"
+              title="新标签页打开"
+            >
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7">
+                <path d="M11 4h5v5M16 4l-7 7M15 12v3a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 4 15V7a1.5 1.5 0 0 1 1.5-1.5H8.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </a>
+
+            <button
+              type="button"
+              class="hud-btn"
+              title="关闭预览 (ESC)"
+              @click="closePreview"
+            >
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M5 5l10 10M15 5L5 15" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 社区投稿壁纸弹窗 -->
+    <transition name="fade-scale">
+      <div
+        v-if="uploadModalOpen"
+        class="upload-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label="投稿动态壁纸"
+        @click.self="closeUploadModal"
+      >
+        <div class="upload-dialog">
+          <div class="upload-header">
+            <div>
+              <h2>投稿动态壁纸</h2>
+              <p>上传标准 ZIP（必须含 index.html，单包 ≤ {{ uploadLimitMb }} MB，最多 {{ uploadLimits.maxFiles }} 个纯前端文件）</p>
+            </div>
+            <button type="button" class="dialog-close" aria-label="关闭弹窗" @click="closeUploadModal">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M5 5l10 10M15 5L5 15" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+
+          <div v-if="uploadResult" class="upload-success">
+            <div class="success-badge">PR 已创建</div>
+            <h3>{{ uploadResult.name }}</h3>
+            <p>
+              已提交至分支 <code>{{ uploadResult.branch }}</code>（共 {{ uploadResult.fileCount }} 个文件）。审核通过并合并后将自动同步上线。
+            </p>
+            <div class="success-actions">
+              <a class="btn-preview" :href="uploadResult.prUrl" target="_blank" rel="noopener">
+                查看 GitHub PR #{{ uploadResult.prNumber }} ↗
+              </a>
+              <button type="button" class="btn-download" @click="resetUploadForm">继续投稿</button>
+            </div>
+          </div>
+
+          <form v-else class="upload-form" @submit.prevent="submitUpload">
+            <div
+              class="dropzone"
+              :class="{ dragging: uploadDragging, 'has-file': Boolean(uploadFile) }"
+              @dragover.prevent="uploadDragging = true"
+              @dragleave.prevent="uploadDragging = false"
+              @drop.prevent="handleUploadDrop"
+              @click="$refs.uploadFileInput?.click()"
+            >
+              <input
+                ref="uploadFileInput"
+                type="file"
+                accept=".zip,application/zip"
+                hidden
+                @change="handleUploadFileSelect"
+              />
+              <template v-if="!uploadFile">
+                <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <strong>拖拽 ZIP 压缩包至此，或点击选择文件</strong>
+                <span>支持直接打包 index.html 或包含一层壁纸目录的压缩包</span>
+              </template>
+              <template v-else>
+                <div class="selected-file">
+                  <strong>{{ uploadFile.name }}</strong>
+                  <span>{{ formatSize(uploadFile.size) }} · {{ uploadZipSummary }}</span>
+                </div>
+                <span class="reselect-tip">点击可重新选择文件</span>
+              </template>
+            </div>
+
+            <div class="form-row-2">
+              <label class="form-field">
+                <span>壁纸名称</span>
+                <input v-model.trim="uploadForm.name" type="text" maxlength="60" placeholder="留空自动读取 HTML title" />
+              </label>
+              <label class="form-field">
+                <span>目录标识 (slug)</span>
+                <input
+                  v-model.trim="uploadForm.slug"
+                  type="text"
+                  maxlength="48"
+                  placeholder="仅小写字母/数字/连字符"
+                  required
+                />
+              </label>
+            </div>
+
+            <label class="form-field">
+              <span>壁纸简介</span>
+              <input v-model.trim="uploadForm.desc" type="text" maxlength="200" placeholder="一句话描述光影效果或交互方式" />
+            </label>
+
+            <div class="form-field">
+              <span>风格标签（用逗号分隔，也可点选下方常用标签）</span>
+              <input v-model.trim="uploadForm.tagsText" type="text" placeholder="例如：极光流体, 极简现代" />
+              <div class="quick-tags">
+                <button
+                  v-for="tag in availableTags"
+                  :key="'u-' + tag"
+                  type="button"
+                  class="mini-tag"
+                  @click="toggleUploadTag(tag)"
+                >
+                  + {{ tag }}
+                </button>
+              </div>
+            </div>
+
+            <details class="api-config-box" :open="!uploadApiBase">
+              <summary>后端接口设置（Cloudflare Workers / Netlify Functions）</summary>
+              <label class="form-field">
+                <span>上传接口 Base URL</span>
+                <input
+                  v-model.trim="uploadApiBase"
+                  type="url"
+                  placeholder="https://your-worker.workers.dev/api 或 https://your-site.netlify.app/api"
+                  @change="saveUploadApiBase"
+                />
+              </label>
+            </details>
+
+            <p v-if="uploadError" class="form-error">{{ uploadError }}</p>
+
+            <div class="upload-footer">
+              <button type="button" class="btn-download" @click="closeUploadModal">取消</button>
+              <button
+                type="submit"
+                class="btn-preview"
+                :disabled="uploading || !uploadFile || !uploadApiBase"
+              >
+                <span v-if="uploading" class="btn-spinner"></span>
+                <span>{{ uploading ? '正在上传并创建 PR…' : '提交并创建 PR' }}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 轻量提示 Toast -->
+    <transition name="toast-slide">
+      <div v-if="toast.visible" class="toast" :class="'toast-' + toast.type" role="status">
+        <span class="toast-dot"></span>
+        <span>{{ toast.message }}</span>
+      </div>
+    </transition>
+  </div>
+
+  <script src="https://mirrors.sustech.edu.cn/cdnjs/ajax/libs/vue/3.5.22/vue.global.prod.js"></script>
+  <script src="https://mirrors.sustech.edu.cn/cdnjs/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="static/index.js"></script>
 </body>
 </html>

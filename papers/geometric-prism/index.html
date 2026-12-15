@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>几何棱镜 · Prism 3D</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0d0f14; user-select: none; }
+    #prism { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="prism"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('prism');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let paused = false;
+  let pointerX = 0;
+  let pointerY = 0;
+
+  const octVerts = [
+    [0, 1.35, 0],
+    [1, 0, 0],
+    [0, 0, 1],
+    [-1, 0, 0],
+    [0, 0, -1],
+    [0, -1.35, 0],
+  ];
+  const octEdges = [
+    [0, 1], [0, 2], [0, 3], [0, 4],
+    [5, 1], [5, 2], [5, 3], [5, 4],
+    [1, 2], [2, 3], [3, 4], [4, 1],
+  ];
+
+  const cubeVerts = [];
+  for (let x = -1; x <= 1; x += 2) {
+    for (let y = -1; y <= 1; y += 2) {
+      for (let z = -1; z <= 1; z += 2) {
+        cubeVerts.push([x * 0.62, y * 0.62, z * 0.62]);
+      }
+    }
+  }
+  const cubeEdges = [
+    [0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3],
+    [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7],
+  ];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = window.innerWidth || 1280;
+    h = window.innerHeight || 720;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  window.addEventListener('pointermove', (e) => {
+    pointerX = (e.clientX / (w || 1) - 0.5) * 0.6;
+    pointerY = (e.clientY / (h || 1) - 0.5) * 0.6;
+  });
+
+  function project(v, rx, ry, scale) {
+    const [x0, y0, z0] = v;
+    const cy = Math.cos(ry);
+    const sy = Math.sin(ry);
+    const x1 = x0 * cy - z0 * sy;
+    const z1 = x0 * sy + z0 * cy;
+
+    const cx = Math.cos(rx);
+    const sx = Math.sin(rx);
+    const y2 = y0 * cx - z1 * sx;
+    const z2 = y0 * sx + z1 * cx;
+
+    const dist = 4.2;
+    const f = dist / (dist + z2);
+    return [w * 0.5 + x1 * scale * f, h * 0.5 + y2 * scale * f, z2];
+  }
+
+  function drawWire(verts, edges, rx, ry, scale, stroke, lineWidth) {
+    const pts = verts.map((v) => project(v, rx, ry, scale));
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    for (const [a, b] of edges) {
+      ctx.beginPath();
+      ctx.moveTo(pts[a][0], pts[a][1]);
+      ctx.lineTo(pts[b][0], pts[b][1]);
+      ctx.stroke();
+    }
+    return pts;
+  }
+
+  function render(now) {
+    if (!paused) {
+      const t = now * 0.00055;
+      const bg = ctx.createRadialGradient(w * 0.5, h * 0.48, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+      bg.addColorStop(0, '#181c28');
+      bg.addColorStop(1, '#090b10');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      const radius = Math.min(w, h) * 0.25;
+      const coreGlow = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, radius * 1.4);
+      coreGlow.addColorStop(0, 'rgba(99, 102, 241, 0.24)');
+      coreGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.08)');
+      coreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = coreGlow;
+      ctx.beginPath();
+      ctx.arc(w * 0.5, h * 0.5, radius * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      const scale = Math.min(w, h) * 0.23;
+      const rx = 0.42 + Math.sin(t * 0.8) * 0.18 + pointerY;
+      const ry = t + pointerX;
+
+      const outerPts = drawWire(octVerts, octEdges, rx, ry, scale, 'rgba(186, 230, 253, 0.65)', 1.5);
+      drawWire(cubeVerts, cubeEdges, -rx * 0.8, -ry * 1.25, scale * 0.85, 'rgba(165, 180, 252, 0.42)', 1.1);
+
+      for (const p of outerPts) {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+        ctx.beginPath();
+        ctx.arc(p[0], p[1], 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+  });
+
+  resize();
+  requestAnimationFrame(render);
+})();
+  </script>
+</body>
+</html>

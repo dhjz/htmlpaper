@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>日暮余晖 · Horizon</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1a1226; user-select: none; }
+    #horizon { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="horizon"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('horizon');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let paused = false;
+  let clouds = [];
+
+  function init() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = window.innerWidth || 1280;
+    h = window.innerHeight || 720;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    clouds = Array.from({ length: 8 }, (_, i) => ({
+      x: (i / 8) * w * 1.2,
+      y: h * (0.22 + (i % 4) * 0.08),
+      rw: w * (0.18 + (i % 3) * 0.08),
+      rh: h * (0.025 + (i % 2) * 0.015),
+      speed: 6 + (i % 3) * 4,
+      alpha: 0.08 + (i % 3) * 0.04,
+    }));
+  }
+
+  function drawLayer(yBase, amp, freq, phase, color) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    const steps = 40;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const y =
+        yBase +
+        Math.sin(u * Math.PI * freq + phase) * amp +
+        Math.cos(u * Math.PI * (freq * 2.1) + phase * 1.5) * (amp * 0.45);
+      ctx.lineTo(u * w, y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  let last = performance.now();
+  function render(now) {
+    const dt = Math.min((now - last) * 0.001, 0.05);
+    last = now;
+
+    if (!paused) {
+      const t = now * 0.001;
+
+      const sky = ctx.createLinearGradient(0, 0, 0, h * 0.8);
+      sky.addColorStop(0, '#1e1b4b');
+      sky.addColorStop(0.38, '#7c2d12');
+      sky.addColorStop(0.72, '#ea580c');
+      sky.addColorStop(1, '#fde68a');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      const sunX = w * 0.5;
+      const sunY = h * (0.56 + Math.sin(t * 0.2) * 0.015);
+      const sunR = Math.min(w, h) * 0.11;
+      const glowR = sunR * (3.2 + Math.sin(t * 0.7) * 0.2);
+
+      const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, glowR);
+      halo.addColorStop(0, 'rgba(254, 243, 199, 0.95)');
+      halo.addColorStop(0.25, 'rgba(251, 146, 60, 0.42)');
+      halo.addColorStop(1, 'rgba(251, 146, 60, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const c of clouds) {
+        c.x += c.speed * dt;
+        if (c.x - c.rw > w) c.x = -c.rw;
+        const cg = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, c.rw);
+        cg.addColorStop(0, `rgba(254, 215, 170, ${c.alpha})`);
+        cg.addColorStop(1, 'rgba(254, 215, 170, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.ellipse(c.x, c.y, c.rw, c.rh, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawLayer(h * 0.64, h * 0.04, 2.2, 0.3, '#581c36');
+      drawLayer(h * 0.73, h * 0.035, 2.8, 1.9, '#34112c');
+      drawLayer(h * 0.83, h * 0.025, 3.4, 3.5, '#19081b');
+    }
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize', init);
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+  });
+
+  init();
+  requestAnimationFrame(render);
+})();
+  </script>
+</body>
+</html>

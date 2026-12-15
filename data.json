@@ -1,6 +1,149 @@
 {
-  "count": 1
+  "count": 9,
+  "updatedAt": "2026-12-15T03:01:57.959Z",
+  "tags": [
+    "星空宇宙",
+    "极简深邃",
+    "极光流体",
+    "自然微光",
+    "极简现代",
+    "赛博几何"
+  ],
   "list": [
-    { "name": "深空星辰", "path": "deep-space" },
+    {
+      "name": "南极深空 · 星辰",
+      "path": "deep-space",
+      "desc": "基于 J2000 银道坐标系实时绘制的南天极深空星海，包含柔和银河星云、亮星衍射星芒与随机流星。",
+      "tags": [
+        "星空宇宙",
+        "极简深邃"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 39930
+    },
+    {
+      "name": "北境极光 · 丝带",
+      "path": "aurora-silk",
+      "desc": "北欧极夜山脊之上的动态极光绸缎，多层半透明光幕随磁暴波动缓动，搭配微弱星辉与雪山剪影。",
+      "tags": [
+        "极光流体",
+        "自然微光"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 5432
+    },
+    {
+      "name": "液态流光 · Apple Mesh",
+      "path": "apple-mesh",
+      "desc": "灵感源自 macOS 与 iOS 的丝滑弥散流体渐变，柔和光斑在景深玻璃层间呼吸交融。",
+      "tags": [
+        "极光流体",
+        "极简现代"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 3108
+    },
+    {
+      "name": "赛博地平线 · 霓虹夜",
+      "path": "matrix-cyber",
+      "desc": "复古未来主义矢量网格与赛博落日地平线，光束透视无限延伸至紫红霓虹天际。",
+      "tags": [
+        "赛博几何",
+        "星空宇宙"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 4588
+    },
+    {
+      "name": "静谧涟漪 · Zen Water",
+      "path": "zen-ripples",
+      "desc": "东方留白禅意水面，同心水波在墨青微光中缓缓荡漾，支持鼠标轻点激起自然涟漪。",
+      "tags": [
+        "极简现代",
+        "自然微光"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 3591
+    },
+    {
+      "name": "日暮余晖 · Horizon",
+      "path": "solar-horizon",
+      "desc": "温暖治愈的黄昏天际线，柔和日晕在渐变暮色与层叠剪影山峦间缓缓呼吸流动。",
+      "tags": [
+        "自然微光",
+        "极简现代"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 3769
+    },
+    {
+      "name": "几何棱镜 · Prism 3D",
+      "path": "geometric-prism",
+      "desc": "纯净 3D 线框棱镜与光学折射粒子在极简深灰空间中自转悬浮，支持鼠标轻度视差跟随。",
+      "tags": [
+        "赛博几何",
+        "极简现代"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 4187
+    },
+    {
+      "name": "深海荧光 · Biolume",
+      "path": "bioluminescent-sea",
+      "desc": "幽蓝深渊海流中漂浮的生物荧光浮游微粒与水母光环，宛若海底星云。",
+      "tags": [
+        "自然微光",
+        "极简深邃"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 3429
+    },
+    {
+      "name": "丝绸律动 · Kinetic Wave",
+      "path": "kinetic-waves",
+      "desc": "极简银白与珍珠光感叠加的丝绸正弦波浪，柔和光影随时间优雅律动，适配浅色与高定桌面风格。",
+      "tags": [
+        "极简现代",
+        "极光流体"
+      ],
+      "author": "Lumina Studio",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 2947
+    }
   ]
 }

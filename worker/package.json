@@ -1,0 +1,16 @@
+{
+  "name": "lumina-wall-upload-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Dual-platform (Cloudflare Workers & Netlify Functions) upload backend for Lumina Wall",
+  "scripts": {
+    "test": "node --test tests/worker.test.mjs",
+    "dev:cf": "wrangler dev",
+    "deploy:cf": "wrangler deploy"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0",
+    "fflate": "^0.8.2"
+  }
+}

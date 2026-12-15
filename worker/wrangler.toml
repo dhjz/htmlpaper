@@ -1,0 +1,20 @@
+name = "lumina-wall-upload"
+main = "src/adapters/cloudflare.mjs"
+compatibility_date = "2025-05-01"
+
+# 在 Cloudflare Dashboard 或 wrangler kv namespace create 创建后填入真实 ID
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+GITHUB_OWNER = "YOUR_GITHUB_USERNAME"
+GITHUB_REPO = "htmlpaper"
+GITHUB_BASE_BRANCH = "main"
+PAPERS_PREFIX = "papers"
+ALLOWED_ORIGINS = "*"
+MAX_ZIP_BYTES = "3145728"
+MAX_FILES = "15"
+RATE_LIMIT_PER_HOUR = "3"
+RATE_LIMIT_PER_DAY = "10"
+# GITHUB_TOKEN 请勿明文写入此文件，请使用: npx wrangler secret put GITHUB_TOKEN

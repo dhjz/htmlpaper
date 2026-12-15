@@ -1,0 +1,41 @@
+name: Sync Wallpapers Data
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'papers/**'
+      - 'build-data.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-data:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Rebuild data.json
+        run: node build-data.mjs
+
+      - name: Commit updated data.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet data.json; then
+            echo "data.json is already up to date."
+          else
+            git add data.json
+            git commit -m "chore: sync data.json [skip ci]"
+            git push
+          fi

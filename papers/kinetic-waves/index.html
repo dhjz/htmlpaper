@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>丝绸律动 · Kinetic Wave</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #e8edf5; user-select: none; }
+    #waves { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="waves"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('waves');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let paused = false;
+
+  const layers = [
+    { base: 0.42, amp: 0.09, freq: 2.1, speed: 0.45, colorA: 'rgba(148, 163, 184, 0.25)', colorB: 'rgba(226, 232, 240, 0.05)', phase: 0.0 },
+    { base: 0.50, amp: 0.10, freq: 1.7, speed: -0.36, colorA: 'rgba(56, 189, 248, 0.22)', colorB: 'rgba(186, 230, 253, 0.04)', phase: 1.2 },
+    { base: 0.58, amp: 0.08, freq: 2.6, speed: 0.52, colorA: 'rgba(129, 140, 248, 0.20)', colorB: 'rgba(224, 231, 255, 0.04)', phase: 2.4 },
+    { base: 0.67, amp: 0.07, freq: 2.0, speed: -0.28, colorA: 'rgba(255, 255, 255, 0.65)', colorB: 'rgba(241, 245, 249, 0.12)', phase: 3.7 },
+  ];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = window.innerWidth || 1280;
+    h = window.innerHeight || 720;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function render(now) {
+    if (!paused) {
+      const t = now * 0.001;
+      const bg = ctx.createLinearGradient(0, 0, w, h);
+      bg.addColorStop(0, '#f8fafc');
+      bg.addColorStop(0.5, '#eef2f9');
+      bg.addColorStop(1, '#dde6f3');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      for (const l of layers) {
+        const g = ctx.createLinearGradient(0, h * l.base - h * 0.15, 0, h);
+        g.addColorStop(0, l.colorA);
+        g.addColorStop(1, l.colorB);
+        ctx.fillStyle = g;
+
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        const steps = 60;
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const y =
+            h * l.base +
+            Math.sin(u * Math.PI * l.freq + t * l.speed + l.phase) * (h * l.amp) +
+            Math.cos(u * Math.PI * (l.freq * 1.6) - t * l.speed * 0.7) * (h * l.amp * 0.4);
+          ctx.lineTo(u * w, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+  });
+
+  resize();
+  requestAnimationFrame(render);
+})();
+  </script>
+</body>
+</html>

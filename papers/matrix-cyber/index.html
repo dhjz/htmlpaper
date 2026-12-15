@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>赛博地平线 · 霓虹夜</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #070312; user-select: none; }
+    #cyber { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255, 255, 255, 0) 0px,
+        rgba(255, 255, 255, 0) 2px,
+        rgba(0, 0, 0, 0.14) 3px,
+        rgba(0, 0, 0, 0.14) 4px
+      );
+    }
+  </style>
+</head>
+<body>
+  <canvas id="cyber"></canvas>
+  <div class="scanlines"></div>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('cyber');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let paused = false;
+  let stars = [];
+
+  function init() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = window.innerWidth || 1280;
+    h = window.innerHeight || 720;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    stars = Array.from({ length: 90 }, (_, i) => ({
+      x: ((i * 4999) % 1000) / 1000 * w,
+      y: ((i * 2333) % 1000) / 1000 * (h * 0.52),
+      r: 0.6 + (i % 3) * 0.45,
+      p: i * 0.8,
+    }));
+  }
+
+  function drawSun(cx, horizonY, radius) {
+    ctx.save();
+    const sunGrad = ctx.createLinearGradient(0, horizonY - radius * 1.4, 0, horizonY + radius * 0.4);
+    sunGrad.addColorStop(0, '#fde047');
+    sunGrad.addColorStop(0.45, '#fb7185');
+    sunGrad.addColorStop(1, '#c026d3');
+
+    ctx.shadowColor = 'rgba(244, 63, 94, 0.65)';
+    ctx.shadowBlur = radius * 0.35;
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(cx, horizonY - radius * 0.25, radius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#090418';
+    for (let i = 0; i < 6; i++) {
+      const y = horizonY - radius * 0.18 + i * (radius * 0.14);
+      const stripeH = 2 + i * 1.6;
+      ctx.fillRect(cx - radius - 4, y, radius * 2 + 8, stripeH);
+    }
+    ctx.restore();
+  }
+
+  function render(now) {
+    if (!paused) {
+      const t = now * 0.001;
+      const horizonY = h * 0.56;
+      const cx = w * 0.5;
+
+      const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+      sky.addColorStop(0, '#05020f');
+      sky.addColorStop(0.65, '#190934');
+      sky.addColorStop(1, '#4c1d95');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, horizonY);
+
+      for (const s of stars) {
+        const a = 0.35 + 0.5 * Math.sin(t * 1.4 + s.p);
+        ctx.fillStyle = `rgba(224, 242, 254, ${a.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawSun(cx, horizonY, Math.min(w, h) * 0.18);
+
+      const ground = ctx.createLinearGradient(0, horizonY, 0, h);
+      ground.addColorStop(0, '#1e0b36');
+      ground.addColorStop(0.3, '#0b041c');
+      ground.addColorStop(1, '#05020d');
+      ctx.fillStyle = ground;
+      ctx.fillRect(0, horizonY, w, h - horizonY);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, horizonY, w, h - horizonY);
+      ctx.clip();
+
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.42)';
+      ctx.lineWidth = 1;
+
+      const cols = 22;
+      for (let i = -cols; i <= cols; i++) {
+        const bottomX = cx + i * (w / 10);
+        ctx.beginPath();
+        ctx.moveTo(cx + i * 6, horizonY);
+        ctx.lineTo(bottomX, h);
+        ctx.stroke();
+      }
+
+      const speed = 0.55;
+      const rows = 16;
+      const offset = (t * speed) % 1;
+      for (let i = 0; i < rows; i++) {
+        const p = (i + offset) / rows;
+        const y = horizonY + Math.pow(p, 2.35) * (h - horizonY);
+        ctx.strokeStyle = `rgba(232, 121, 249, ${(0.18 + p * 0.52).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, horizonY);
+      ctx.lineTo(w, horizonY);
+      ctx.stroke();
+      ctx.restore();
+    }
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize', init);
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+  });
+
+  init();
+  requestAnimationFrame(render);
+})();
+  </script>
+</body>
+</html>

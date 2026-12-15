@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>静谧涟漪 · Zen Water</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #0d1b20; user-select: none; }
+    #zen { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="zen"></canvas>
+  <script>
+(() => {
+  'use strict';
+
+  const canvas = document.getElementById('zen');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let paused = false;
+  let ripples = [];
+  let motes = [];
+  let nextDrop = 0;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = window.innerWidth || 1280;
+    h = window.innerHeight || 720;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    motes = Array.from({ length: 34 }, (_, i) => ({
+      x: ((i * 613) % 1000) / 1000 * w,
+      y: ((i * 997) % 1000) / 1000 * h,
+      vx: (((i % 5) - 2) * 0.08) + 0.03,
+      vy: (((i % 7) - 3) * 0.06),
+      r: 1 + (i % 3) * 0.9,
+      p: i * 0.9,
+    }));
+  }
+
+  function spawnRipple(x, y, maxR) {
+    ripples.push({
+      x,
+      y,
+      r: 4,
+      maxR: maxR || Math.min(w, h) * (0.22 + Math.random() * 0.16),
+      speed: 28 + Math.random() * 14,
+      rings: 3,
+    });
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    spawnRipple(e.clientX, e.clientY, Math.min(w, h) * 0.34);
+  });
+
+  let lastTime = performance.now();
+  function render(now) {
+    const dt = Math.min((now - lastTime) * 0.001, 0.05);
+    lastTime = now;
+
+    if (!paused) {
+      const t = now * 0.001;
+      const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+      bg.addColorStop(0, '#163038');
+      bg.addColorStop(0.55, '#0e2027');
+      bg.addColorStop(1, '#071217');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, w, h);
+
+      if (t >= nextDrop) {
+        spawnRipple(w * (0.18 + Math.random() * 0.64), h * (0.18 + Math.random() * 0.64));
+        nextDrop = t + 1.4 + Math.random() * 1.8;
+      }
+
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += rp.speed * dt;
+        const progress = rp.r / rp.maxR;
+        if (progress >= 1) {
+          ripples.splice(i, 1);
+          continue;
+        }
+        const alpha = (1 - progress) * (1 - progress) * 0.45;
+        for (let k = 0; k < rp.rings; k++) {
+          const ringR = rp.r - k * 18;
+          if (ringR <= 0) continue;
+          ctx.strokeStyle = `rgba(167, 243, 208, ${(alpha * (1 - k * 0.28)).toFixed(3)})`;
+          ctx.lineWidth = 1.4 - k * 0.3;
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+
+      for (const m of motes) {
+        m.x = (m.x + m.vx + w) % w;
+        m.y = (m.y + m.vy + h) % h;
+        const a = 0.12 + 0.22 * Math.sin(t * 1.1 + m.p);
+        ctx.fillStyle = `rgba(226, 252, 239, ${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+  });
+
+  resize();
+  spawnRipple(w * 0.42, h * 0.48);
+  requestAnimationFrame(render);
+})();
+  </script>
+</body>
+</html>
