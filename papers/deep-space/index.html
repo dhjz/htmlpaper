@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>南极深空 · 精致星空壁纸</title>
+    <style>
+/* deep-space-hd：南极深空高精度壁纸。不可交互（适配桌面壁纸点击穿透），每条规则占一行。 */
+:root { color-scheme: dark; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #02040a; }
+body { pointer-events: none; cursor: none; user-select: none; -webkit-user-select: none; -webkit-font-smoothing: antialiased; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif; }
+#sky { position: fixed; inset: 0; display: block; width: 100%; height: 100%; z-index: 0; }
+.vignette { position: fixed; inset: 0; pointer-events: none; z-index: 2; background: radial-gradient(125% 96% at 50% 48%, rgba(2, 4, 10, 0) 44%, rgba(2, 4, 10, 0.24) 76%, rgba(1, 2, 6, 0.68) 100%); }
+.brand { position: fixed; left: clamp(16px, 1.8vw, 34px); bottom: clamp(14px, 1.5vw, 28px); z-index: 10; font-size: clamp(9px, 0.68vw, 11px); letter-spacing: 0.34em; text-transform: uppercase; color: rgba(186, 206, 238, 0.14); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+    </style>
+  </head>
+  <body>
+    <canvas id="sky"></canvas>
+    <div class="vignette"></div>
+    <div class="brand" id="brand">wall · deep space hd</div>
+    <script>
+// 顶层参数配置：按需微调即可，无需修改下方渲染逻辑
+const WALLPAPER_CONFIG = {
+  spinPeriod: 600,        // 绕南天极自转一圈的秒数（越大越慢）
+  raOffsetDeg: -22,       // 初始赤经构图角度（控制银河与南十字位置）
+  maxDpr: 2.0,            // 最高渲染倍率（2.0 可在 2K/4K 屏下保持针尖般锐利）
+  pixelBudget: 9.2e6,     // 主画布物理像素上限（兼顾 4K 清晰度与显存）
+  nebulaScale: 0.78,      // 银河星云烘焙倍率（星云天然柔和，无需过高）
+  nebulaIntensity: 1.08,  // 银河与星云亮度系数
+  starDensity: 1.0,       // 背景星点密度倍率（建议 0.7 ~ 1.4）
+  twinkleStrength: 1.0,   // 亮星闪烁强度
+  spikeStrength: 0.92,    // 亮星十字星芒强度（0 可关闭）
+  spikeAngleDeg: 18,      // 星芒倾角（模拟天文望远镜副镜支架固定方向）
+  meteors: true,          // 是否启用流星
+  meteorMinInterval: 10,  // 流星最小间隔（秒）
+  meteorMaxInterval: 24,  // 流星最大间隔（秒）
+  targetFps: 30,          // 目标帧率（慢速星空 30fps 丝滑且极低 CPU 占用）
+  showBrand: true,        // 左下角极淡水印
+};
+
+(() => {
+  'use strict';
+
+  const CFG = WALLPAPER_CONFIG;
+  const canvas = document.getElementById('sky');
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+  const brandEl = document.getElementById('brand');
+  if (!CFG.showBrand && brandEl) brandEl.style.display = 'none';
+
+  const TAU = Math.PI * 2;
+  const DEG = Math.PI / 180;
+  const HALF_PI = Math.PI / 2;
+  const RA0 = CFG.raOffsetDeg * DEG;
+  const SPIKE_RAD = CFG.spikeAngleDeg * DEG;
+  const FRAME_INTERVAL = 1000 / Math.max(15, Math.min(60, CFG.targetFps));
+
+  let w = 0;
+  let h = 0;
+  let dpr = 1;
+  let R = 1;
+  let scale = 1;
+  let poleX = 0;
+  let poleY = 0;
+
+  let nebulaCanvas = null;
+  let nebulaCss = 0;
+
+  // 紧凑类型数组存储数千颗锐利背景星（实时原生 DPR 渲染，彻底告别贴图缩放模糊）
+  let bgCount = 0;
+  let bgR = null;
+  let bgTh = null;
+  let bgSize = null;
+  let bgAlpha = null;
+  let bgColor = null;
+  let bgTwinkle = null;
+  let bgPhase = null;
+  let bgSpeed = null;
+
+  let heroStars = [];
+  let meteors = [];
+  let nextMeteor = 4 + Math.random() * 6;
+  let meteorsOn = CFG.meteors;
+
+  let degrade = 0;
+  let ema = 16.7;
+  let slowFrames = 0;
+  let rafId = 0;
+  let lastFrame = 0;
+  let lastPaint = 0;
+  let paused = false;
+
+  const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
+  // ---------------------------------------------------------------- 天文坐标变换
+
+  function eqUnit(raDeg, decDeg) {
+    const ra = raDeg * DEG;
+    const dec = decDeg * DEG;
+    const cd = Math.cos(dec);
+    return [cd * Math.cos(ra), cd * Math.sin(ra), Math.sin(dec)];
+  }
+
+  function cross(a, b) {
+    return [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+  }
+
+  function norm3(v) {
+    const m = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / m, v[1] / m, v[2] / m];
+  }
+
+  // J2000 银道坐标系基向量
+  const NGP = eqUnit(192.85948, 27.12825);
+  const GC = eqUnit(266.40499, -28.93617);
+  const GB = norm3(cross(NGP, GC));
+  const GC_NORM = norm3(GC);
+
+  function dirFromPolar(rr, th) {
+    const colat = rr * HALF_PI;
+    const ra = th + RA0;
+    const s = Math.sin(colat);
+    const c = Math.cos(colat);
+    return [s * Math.cos(ra), s * Math.sin(ra), -c];
+  }
+
+  function galacticSin(v) {
+    return v[0] * NGP[0] + v[1] * NGP[1] + v[2] * NGP[2];
+  }
+
+  function dirFromGalactic(lRad, bRad) {
+    const cb = Math.cos(bRad);
+    const sb = Math.sin(bRad);
+    const cl = Math.cos(lRad);
+    const sl = Math.sin(lRad);
+    return [
+      GC[0] * cb * cl + GB[0] * cb * sl + NGP[0] * sb,
+      GC[1] * cb * cl + GB[1] * cb * sl + NGP[1] * sb,
+      GC[2] * cb * cl + GB[2] * cb * sl + NGP[2] * sb,
+    ];
+  }
+
+  function eqToPolar(raDeg, decDeg) {
+    const rr = (90 + decDeg) / 90;
+    const th = raDeg * DEG - RA0;
+    return [rr * R, th];
+  }
+
+  // ---------------------------------------------------------------- 确定性球面噪声
+
+  function hash2(ix, iy) {
+    let h = Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iy, 0x165667b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h ^= h >>> 13;
+    h = Math.imul(h, 0xc2b2ae35);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+
+  function hash3(ix, iy, iz) {
+    let h = Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iy, 0x165667b1) ^ Math.imul(iz, 0x9e3779b1);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h ^= h >>> 13;
+    h = Math.imul(h, 0xc2b2ae35);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  }
+
+  function noise3(x, y, z) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const iz = Math.floor(z);
+    const fx = x - ix;
+    const fy = y - iy;
+    const fz = z - iz;
+    // Quintic smoothstep：消除一阶与二阶导数不连续带来的网格感
+    const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+    const uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+    const c000 = hash3(ix, iy, iz);
+    const c100 = hash3(ix + 1, iy, iz);
+    const c010 = hash3(ix, iy + 1, iz);
+    const c110 = hash3(ix + 1, iy + 1, iz);
+    const c001 = hash3(ix, iy, iz + 1);
+    const c101 = hash3(ix + 1, iy, iz + 1);
+    const c011 = hash3(ix, iy + 1, iz + 1);
+    const c111 = hash3(ix + 1, iy + 1, iz + 1);
+    const x00 = c000 + (c100 - c000) * ux;
+    const x10 = c010 + (c110 - c010) * ux;
+    const x01 = c001 + (c101 - c001) * ux;
+    const x11 = c011 + (c111 - c011) * ux;
+    const y0 = x00 + (x10 - x00) * uy;
+    const y1 = x01 + (x11 - x01) * uy;
+    return y0 + (y1 - y0) * uz;
+  }
+
+  // 多倍频 fBm：塑造细腻的丝状星云与暗尘裂缝
+  function fbm3(x, y, z, octaves) {
+    let val = 0;
+    let amp = 0.5;
+    let freq = 1;
+    for (let i = 0; i < octaves; i++) {
+      val += amp * noise3(x * freq, y * freq, z * freq);
+      freq *= 2.08;
+      amp *= 0.5;
+    }
+    return val;
+  }
+
+  // 脊状噪声（Ridged Multifractal）：模拟银河暗尘带撕裂纹理
+  function ridged3(x, y, z) {
+    let n1 = 1 - Math.abs(noise3(x, y, z) * 2 - 1);
+    let n2 = 1 - Math.abs(noise3(x * 2.15 + 3.7, y * 2.15 - 1.9, z * 2.15 + 5.1) * 2 - 1);
+    let n3 = 1 - Math.abs(noise3(x * 4.6 - 2.3, y * 4.6 + 4.1, z * 4.6 - 3.4) * 2 - 1);
+    return (n1 * n1 * 0.52 + n2 * n2 * 0.32 + n3 * n3 * 0.16);
+  }
+
+  // ---------------------------------------------------------------- 黑体恒星光谱与超采样星点精灵
+
+  // 真实恒星光谱色板（O / B / A / F / G / K / M）
+  const SPECTRAL = [
+    { core: '245,250,255', halo: '132,178,255' }, // 0: O 蓝白
+    { core: '242,248,255', halo: '164,200,255' }, // 1: B 浅蓝白
+    { core: '255,255,255', halo: '214,228,255' }, // 2: A 纯白
+    { core: '255,253,245', halo: '248,236,208' }, // 3: F 暖白
+    { core: '255,248,228', halo: '255,222,168' }, // 4: G 淡金
+    { core: '255,236,204', halo: '255,186,124' }, // 5: K 琥珀橙
+    { core: '255,224,196', halo: '255,148,108' }, // 6: M 珊瑚红橙
+  ];
+
+  // 超采样锐利微星精灵（用于背景数千颗星：核心极锐利，外缘极克制，旋转时无锯齿抖动）
+  function makePinpointSprite(spec) {
+    const size = 32;
+    const half = size / 2;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(half, half, 0, half, half, half);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.14, `rgba(${spec.core},0.96)`);
+    g.addColorStop(0.28, `rgba(${spec.halo},0.42)`);
+    g.addColorStop(0.55, `rgba(${spec.halo},0.07)`);
+    g.addColorStop(1.0, `rgba(${spec.halo},0)`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, size, size);
+    return cv;
+  }
+
+  // 亮星光学精灵（紧密艾里斑 + 柔和星晕，不包含粗硬方块十字）
+  function makeBrightSprite(spec) {
+    const size = 96;
+    const half = size / 2;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(half, half, 0, half, half, half);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.06, 'rgba(255,255,255,0.98)');
+    g.addColorStop(0.13, `rgba(${spec.core},0.78)`);
+    g.addColorStop(0.26, `rgba(${spec.halo},0.26)`);
+    g.addColorStop(0.52, `rgba(${spec.halo},0.06)`);
+    g.addColorStop(1.0, `rgba(${spec.halo},0)`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, size, size);
+    return cv;
+  }
+
+  // 精致尖锐十字星芒精灵（天文摄影级渐细衍射芒，固定屏幕角度绘制）
+  function makeSpikeSprite(spec, chromatic) {
+    const size = 192;
+    const half = size / 2;
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const c = cv.getContext('2d');
+
+    // 紧致内核光晕
+    const g = c.createRadialGradient(half, half, 0, half, half, half * 0.42);
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.09, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.22, `rgba(${spec.core},0.62)`);
+    g.addColorStop(0.46, `rgba(${spec.halo},0.16)`);
+    g.addColorStop(1.0, `rgba(${spec.halo},0)`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, size, size);
+
+    // 渐细菱形尖锐星芒（比矩形线条精致得多）
+    const drawRay = (angle, len, width, alpha, rgb) => {
+      c.save();
+      c.translate(half, half);
+      c.rotate(angle);
+      const grad = c.createLinearGradient(-len, 0, len, 0);
+      grad.addColorStop(0.0, `rgba(${rgb},0)`);
+      grad.addColorStop(0.32, `rgba(${rgb},${(alpha * 0.25).toFixed(3)})`);
+      grad.addColorStop(0.47, `rgba(255,255,255,${(alpha * 0.92).toFixed(3)})`);
+      grad.addColorStop(0.5, `rgba(255,255,255,${alpha.toFixed(3)})`);
+      grad.addColorStop(0.53, `rgba(255,255,255,${(alpha * 0.92).toFixed(3)})`);
+      grad.addColorStop(0.68, `rgba(${rgb},${(alpha * 0.25).toFixed(3)})`);
+      grad.addColorStop(1.0, `rgba(${rgb},0)`);
+      c.fillStyle = grad;
+      c.beginPath();
+      c.moveTo(-len, 0);
+      c.quadraticCurveTo(0, -width, len, 0);
+      c.quadraticCurveTo(0, width, -len, 0);
+      c.closePath();
+      c.fill();
+      c.restore();
+    };
+
+    c.globalCompositeOperation = 'lighter';
+    // 主十字芒（长、极细、尖锐）
+    drawRay(SPIKE_RAD, half * 0.96, 1.35, 0.85, spec.halo);
+    drawRay(SPIKE_RAD + HALF_PI, half * 0.86, 1.25, 0.78, spec.halo);
+    // 副微芒（短、更细，增加珠宝光泽感）
+    drawRay(SPIKE_RAD + Math.PI / 4, half * 0.38, 0.9, 0.34, spec.core);
+    drawRay(SPIKE_RAD - Math.PI / 4, half * 0.38, 0.9, 0.34, spec.core);
+
+    // 1等极亮星加入极轻微的色散微光
+    if (chromatic) {
+      drawRay(SPIKE_RAD, half * 0.78, 2.2, 0.16, '140,195,255');
+      drawRay(SPIKE_RAD + HALF_PI, half * 0.7, 2.0, 0.14, '255,205,155');
+    }
+    return cv;
+  }
+
+  const PIN_SPRITES = SPECTRAL.map(makePinpointSprite);
+  const BRIGHT_SPRITES = SPECTRAL.map(makeBrightSprite);
+  const SPIKE_SPRITES = SPECTRAL.map((s) => makeSpikeSprite(s, false));
+  const HERO_SPIKE_SPRITES = SPECTRAL.map((s) => makeSpikeSprite(s, true));
+
+  // ---------------------------------------------------------------- 南天真实亮星星表（J2000）
+
+  const CATALOG = [
+    // 船底座（老人星等）
+    { ra: 95.99, dec: -52.696, mag: -0.72, sp: 3, hero: true },  // 老人星 Canopus
+    { ra: 138.30, dec: -69.717, mag: 1.67, sp: 2 },              // 南船五 Miaplacidus
+    { ra: 125.63, dec: -59.510, mag: 1.86, sp: 5 },              // 海石一 Avior
+    { ra: 139.27, dec: -59.275, mag: 2.21, sp: 2 },              // 海石二 Aspidiske
+    { ra: 160.74, dec: -64.394, mag: 2.74, sp: 1 },              // 南船三 θ Car
+    { ra: 153.43, dec: -70.038, mag: 3.31, sp: 2 },              // ω Car
+    // 半人马座（南门二 / 马腹一等）
+    { ra: 219.90, dec: -60.835, mag: -0.27, sp: 4, hero: true }, // 南门二 α Cen
+    { ra: 210.96, dec: -60.373, mag: 0.61, sp: 1, hero: true },  // 马腹一 β Cen
+    { ra: 211.67, dec: -36.370, mag: 2.06, sp: 5 },              // 库楼三 θ Cen
+    { ra: 190.38, dec: -48.960, mag: 2.20, sp: 2 },              // 库楼七 γ Cen
+    { ra: 204.97, dec: -53.466, mag: 2.30, sp: 1 },              // 南门一 ε Cen
+    { ra: 220.48, dec: -47.388, mag: 2.30, sp: 1 },              // 骑官十 η Cen
+    { ra: 208.88, dec: -47.288, mag: 2.55, sp: 1 },              // 库楼一 ζ Cen
+    { ra: 182.09, dec: -50.722, mag: 2.58, sp: 1 },              // 马尾三 δ Cen
+    { ra: 200.15, dec: -36.712, mag: 2.75, sp: 2 },              // 库楼二 ι Cen
+    { ra: 173.95, dec: -63.019, mag: 3.13, sp: 1 },              // λ Cen
+    // 南十字座（Crux）
+    { ra: 186.65, dec: -63.099, mag: 0.77, sp: 1, hero: true },  // 十字架二 Acrux
+    { ra: 191.93, dec: -59.689, mag: 1.25, sp: 1, spike: true }, // 十字架三 Mimosa
+    { ra: 187.79, dec: -57.113, mag: 1.59, sp: 6, spike: true }, // 十字架一 Gacrux（红巨星）
+    { ra: 183.79, dec: -58.749, mag: 2.79, sp: 1 },              // 十字架四 δ Cru
+    { ra: 185.34, dec: -60.401, mag: 3.59, sp: 5 },              // ε Cru
+    // 波江座（水委一等）
+    { ra: 24.43, dec: -57.237, mag: 0.46, sp: 1, hero: true },   // 水委一 Achernar
+    { ra: 44.57, dec: -40.305, mag: 2.88, sp: 2 },              // 天园六 θ Eri
+    { ra: 45.57, dec: -50.980, mag: 3.30, sp: 5 },              // 水委二
+    { ra: 29.00, dec: -51.609, mag: 3.72, sp: 4 },              // χ Eri
+    // 南鱼座 & 天鹤座 & 孔雀座 & 凤凰座
+    { ra: 344.37, dec: -29.622, mag: 1.16, sp: 2, spike: true }, // 北落师门 Fomalhaut
+    { ra: 332.06, dec: -46.961, mag: 1.74, sp: 1, spike: true }, // 鹤一 Alnair
+    { ra: 340.66, dec: -46.885, mag: 2.11, sp: 6 },              // 鹤二 β Gru
+    { ra: 306.42, dec: -56.735, mag: 1.94, sp: 1, spike: true }, // 孔雀十一 Peacock
+    { ra: 6.57, dec: -42.306, mag: 2.40, sp: 5 },                // 火鸟六 Ankaa
+    { ra: 16.52, dec: -46.718, mag: 3.32, sp: 4 },               // β Phe
+    { ra: 22.09, dec: -43.318, mag: 3.41, sp: 6 },               // γ Phe
+    // 船帆座 & 船尾座
+    { ra: 122.38, dec: -47.337, mag: 1.75, sp: 0, spike: true }, // 天社一 γ Vel
+    { ra: 131.18, dec: -54.709, mag: 1.96, sp: 2 },              // 天社三 δ Vel
+    { ra: 137.00, dec: -43.433, mag: 2.21, sp: 5 },              // 天记 λ Vel
+    { ra: 140.53, dec: -55.011, mag: 2.50, sp: 1 },              // 天社五 κ Vel
+    { ra: 161.69, dec: -49.420, mag: 2.69, sp: 4 },              // μ Vel
+    { ra: 120.90, dec: -40.003, mag: 2.25, sp: 0 },              // 弧矢增二十二 ζ Pup
+    { ra: 109.29, dec: -37.097, mag: 2.71, sp: 5 },              // π Pup
+    // 南三角座 & 苍蝇座 & 天坛座 & 天蝎尾
+    { ra: 252.17, dec: -69.028, mag: 1.91, sp: 5, spike: true }, // 三角形三 Atria
+    { ra: 238.79, dec: -63.430, mag: 2.85, sp: 3 },              // 三角形二 β TrA
+    { ra: 229.73, dec: -68.679, mag: 2.89, sp: 2 },              // 三角形一 γ TrA
+    { ra: 189.29, dec: -69.136, mag: 2.69, sp: 1 },              // 蜜蜂三 α Mus
+    { ra: 191.57, dec: -68.108, mag: 3.05, sp: 1 },              // β Mus
+    { ra: 263.40, dec: -37.104, mag: 1.62, sp: 1, spike: true }, // 尾宿八 Shaula
+    { ra: 264.33, dec: -42.998, mag: 1.86, sp: 3 },              // 尾宿五 Sargas
+    { ra: 253.08, dec: -34.293, mag: 2.29, sp: 5 },              // 尾宿二 ε Sco
+    { ra: 261.32, dec: -55.530, mag: 2.85, sp: 5 },              // 杵三 β Ara
+    { ra: 262.96, dec: -49.876, mag: 2.95, sp: 1 },              // 杵二 α Ara
+    // 杜鹃座 & 水蛇座 & 剑鱼座 & 网罟座 & 豺狼座
+    { ra: 334.63, dec: -60.260, mag: 2.86, sp: 5 },              // 鸟喙一 α Tuc
+    { ra: 6.44, dec: -77.254, mag: 2.80, sp: 4 },                // 蛇尾一 β Hyi
+    { ra: 29.69, dec: -61.569, mag: 2.86, sp: 3 },               // 蛇首一 α Hyi
+    { ra: 56.81, dec: -74.239, mag: 3.24, sp: 6 },               // γ Hyi
+    { ra: 68.50, dec: -55.045, mag: 3.27, sp: 2 },               // 金鱼二 α Dor
+    { ra: 63.61, dec: -62.474, mag: 3.35, sp: 4 },               // 网罟一 α Ret
+    { ra: 220.48, dec: -47.388, mag: 2.30, sp: 1 },              // 骑官十 α Lup
+    { ra: 224.63, dec: -43.134, mag: 2.68, sp: 1 },              // 骑官四 β Lup
+    { ra: 233.79, dec: -41.167, mag: 2.78, sp: 1 },              // 骑官一 γ Lup
+    { ra: 220.62, dec: -64.975, mag: 3.19, sp: 3 },              // 圆规 α Cir
+    { ra: 221.96, dec: -79.045, mag: 3.83, sp: 5 },              // 异雀八 α Aps
+  ];
+
+  // ---------------------------------------------------------------- 银河星云与暗尘烘焙（仅柔光层）
+
+  function bakeNebula() {
+    const size = Math.max(128, Math.round(2 * R * CFG.nebulaScale));
+    const cv = document.createElement('canvas');
+    cv.width = size;
+    cv.height = size;
+    const g = cv.getContext('2d');
+    const cx = size / 2;
+    const cy = size / 2;
+    const rp = size / 2;
+
+    // 1) 多倍频球面银河 + 脊状暗尘带（512~1024 级高精度采样，含抗色带微抖动）
+    const G = clamp(Math.round(size * 0.62), 320, 960);
+    const gc = document.createElement('canvas');
+    gc.width = G;
+    gc.height = G;
+    const gctx = gc.getContext('2d');
+    const img = gctx.createImageData(G, G);
+    const data = img.data;
+    const inten = CFG.nebulaIntensity;
+
+    for (let py = 0; py < G; py++) {
+      const ny = ((py + 0.5) / G) * 2 - 1;
+      for (let px = 0; px < G; px++) {
+        const nx = ((px + 0.5) / G) * 2 - 1;
+        const o = (py * G + px) * 4;
+        const rr2 = nx * nx + ny * ny;
+        if (rr2 > 1.0) {
+          data[o + 3] = 0;
+          continue;
+        }
+        const rr = Math.sqrt(rr2);
+        const th = Math.atan2(nx, -ny);
+        const v = dirFromPolar(rr, th);
+
+        const sb = galacticSin(v);
+        const bb = sb * sb;
+        const centerDot = v[0] * GC_NORM[0] + v[1] * GC_NORM[1] + v[2] * GC_NORM[2];
+        const center = clamp(centerDot * 0.65 + 0.35, 0, 1);
+
+        // 三层银道剖面：锐利银心亮脊 + 主星云带 + 广域蓝紫辉光
+        const core = Math.exp(-bb / (0.022 * 0.022));
+        const mid = Math.exp(-bb / (0.072 * 0.072));
+        const halo = Math.exp(-bb / (0.21 * 0.21));
+
+        // 领域扭曲（Domain Warping）让银河云气拥有自然流动的纤维感
+        const wx = fbm3(v[0] * 3.1 + 1.2, v[1] * 3.1 - 0.8, v[2] * 3.1 + 2.4, 3) - 0.5;
+        const wy = fbm3(v[0] * 3.1 - 2.7, v[1] * 3.1 + 1.9, v[2] * 3.1 - 1.1, 3) - 0.5;
+        const vx = v[0] + wx * 0.24;
+        const vy = v[1] + wy * 0.24;
+        const vz = v[2] + (wx - wy) * 0.16;
+
+        const cloudMacro = fbm3(vx * 4.2, vy * 4.2, vz * 4.2, 4);
+        const cloudFine = fbm3(vx * 12.5, vy * 12.5, vz * 12.5, 3);
+        const cloud = 0.22 + 1.65 * Math.pow(cloudMacro, 1.35) * (0.42 + 0.88 * cloudFine);
+
+        // 脊状暗尘裂缝（Great Rift 效果）：紧贴银道面，形成深邃的暗色撕裂带
+        const riftNoise = ridged3(vx * 9.5, vy * 9.5, vz * 9.5);
+        const fineDust = ridged3(vx * 22.0 + 4.1, vy * 22.0 - 2.3, vz * 22.0 + 1.7);
+        const dustEnvelope = Math.exp(-bb / (0.048 * 0.048));
+        const dust = dustEnvelope * clamp(0.62 * Math.pow(riftNoise, 2.0) + 0.44 * Math.pow(fineDust, 2.6), 0, 0.94);
+
+        let dens = (0.24 * halo + 0.52 * mid + 0.72 * core) * cloud;
+        dens *= 0.34 + 0.92 * Math.pow(center, 1.25);
+        // 极点附近轻微收暗，构图更聚焦于环绕的银河
+        dens *= 0.58 + 0.42 * Math.min(1, rr * 1.45);
+
+        // 尘埃遮挡同时会让透出的星光微微偏暖红（星际红化）
+        const lit = dens * (1 - 0.88 * dust);
+        const a = clamp(lit * 0.72 * inten, 0, 0.82);
+
+        // 加入极微弱的深空背景蓝雾 + 抗 8bit 色带抖动
+        const dither = (hash2(px, py) - 0.5) * 1.6;
+        if (a <= 0.0025) {
+          data[o + 3] = 0;
+          continue;
+        }
+
+        const warm = Math.pow(center, 2.35) * (0.45 + 0.55 * core);
+        const redden = dust * 0.55;
+        const cyanAccent = (1 - warm) * clamp(cloudFine - 0.45, 0, 0.55) * 1.2;
+
+        // 精致天文摄影调色：深海蓝紫 -> 冰蓝青白 -> 银心暖琥珀金
+        const r = clamp(74 + 148 * warm + 42 * redden + 24 * cyanAccent + dither, 0, 255);
+        const gr = clamp(102 + 96 * warm + 12 * redden + 58 * cyanAccent + dither, 0, 255);
+        const b = clamp(174 - 16 * warm - 22 * redden + 72 * cyanAccent + dither, 0, 255);
+
+        data[o] = r;
+        data[o + 1] = gr;
+        data[o + 2] = b;
+        data[o + 3] = Math.round(a * 255);
+      }
+    }
+    gctx.putImageData(img, 0, 0);
+
+    g.globalCompositeOperation = 'lighter';
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(gc, 0, 0, size, size);
+
+    // 2) 南天标志性深空星云（大小麦哲伦云、船底座大星云、蜘蛛星云、半人马座发射星云、煤袋暗星云）
+    const softPatch = (raDeg, decDeg, rxDeg, ryDeg, rot, rgb, alpha, erase) => {
+      const rr = (90 + decDeg) / 90;
+      const th = raDeg * DEG - RA0;
+      const x = cx + rr * rp * Math.sin(th);
+      const y = cy - rr * rp * Math.cos(th);
+      const rx = Math.max(1.5, rxDeg * DEG * scale * CFG.nebulaScale);
+      const ry = Math.max(1.5, ryDeg * DEG * scale * CFG.nebulaScale);
+      g.save();
+      g.translate(x, y);
+      g.rotate(rot);
+      g.scale(1, ry / rx);
+      const grd = g.createRadialGradient(0, 0, 0, 0, 0, rx);
+      if (erase) {
+        grd.addColorStop(0, `rgba(0,0,0,${alpha})`);
+        grd.addColorStop(0.45, `rgba(0,0,0,${(alpha * 0.55).toFixed(3)})`);
+        grd.addColorStop(1, 'rgba(0,0,0,0)');
+      } else {
+        grd.addColorStop(0, `rgba(${rgb},${(alpha * inten).toFixed(3)})`);
+        grd.addColorStop(0.38, `rgba(${rgb},${(alpha * 0.42 * inten).toFixed(3)})`);
+        grd.addColorStop(0.72, `rgba(${rgb},${(alpha * 0.12 * inten).toFixed(3)})`);
+        grd.addColorStop(1, `rgba(${rgb},0)`);
+      }
+      g.fillStyle = grd;
+      g.beginPath();
+      g.arc(0, 0, rx, 0, TAU);
+      g.fill();
+      g.restore();
+    };
+
+    // 大麦哲伦云（LMC）：棒状核心 + 外围弥散蓝晕 + 蜘蛛星云（玫瑰粉亮点）
+    softPatch(80.9, -69.75, 5.4, 3.3, -0.58, '135,168,225', 0.18);
+    softPatch(80.2, -69.4, 3.0, 1.4, -0.52, '182,202,238', 0.19);
+    softPatch(81.8, -70.1, 2.1, 0.72, -0.6, '228,218,200', 0.18);
+    softPatch(84.68, -69.10, 0.95, 0.75, 0.2, '255,138,168', 0.16); // 蜘蛛星云 30 Doradus
+    // 小麦哲伦云（SMC）
+    softPatch(13.2, -72.83, 2.9, 1.9, 0.42, '148,178,232', 0.19);
+    softPatch(12.6, -73.2, 1.5, 0.95, 0.28, '196,214,244', 0.15);
+    // 船底座大星云（η Carinae Nebula）：天文摄影标志性玫瑰红/品红辉光
+    softPatch(161.27, -59.87, 2.2, 1.5, 0.3, '232,118,148', 0.15);
+    softPatch(161.1, -59.7, 1.0, 0.75, -0.2, '255,168,176', 0.16);
+    // 半人马座走鸡星云（IC 2944）与船帆座微弱发射星云
+    softPatch(174.1, -63.3, 1.2, 0.9, 0.1, '225,115,142', 0.10);
+    softPatch(128.5, -45.2, 3.2, 2.4, -0.4, '118,165,235', 0.08);
+    // 球状星团柔光底晕（47 Tucanae & Omega Centauri）
+    softPatch(6.03, -72.081, 0.75, 0.75, 0, '248,236,212', 0.28);
+    softPatch(201.70, -47.48, 0.85, 0.85, 0, '248,236,214', 0.28);
+
+    // 煤袋暗星云（Coalsack）：紧邻南十字座，精准擦除银河形成高反差深空暗斑
+    g.globalCompositeOperation = 'destination-out';
+    softPatch(192.6, -62.5, 2.6, 1.9, 0.15, '', 0.68, true);
+    softPatch(189.2, -63.4, 1.5, 1.1, -0.2, '', 0.52, true);
+    softPatch(194.2, -61.8, 1.2, 0.9, 0.4, '', 0.44, true);
+
+    // 3) 旋转不变的圆形边缘淡出
+    g.globalCompositeOperation = 'destination-in';
+    const mask = g.createRadialGradient(cx, cy, rp * 0.92, cx, cy, rp);
+    mask.addColorStop(0, 'rgba(0,0,0,1)');
+    mask.addColorStop(0.65, 'rgba(0,0,0,0.82)');
+    mask.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = mask;
+    g.beginPath();
+    g.arc(cx, cy, rp, 0, TAU);
+    g.fill();
+    g.globalCompositeOperation = 'source-over';
+
+    nebulaCanvas = cv;
+    nebulaCss = size / CFG.nebulaScale;
+  }
+
+  // ---------------------------------------------------------------- 构建锐利背景星表 & 星团
+
+  function pickSpectral(seed) {
+    // 符合真实夜空肉眼与摄影分布：蓝白/纯白居多，点缀暖金与琥珀橙
+    if (seed < 0.08) return 0;
+    if (seed < 0.28) return 1;
+    if (seed < 0.56) return 2;
+    if (seed < 0.74) return 3;
+    if (seed < 0.86) return 4;
+    if (seed < 0.95) return 5;
+    return 6;
+  }
+
+  function buildStarfields() {
+    const areaFactor = clamp((w * h) / (1920 * 1080), 0.65, 1.65) * CFG.starDensity;
+    const fieldTarget = Math.round(1850 * areaFactor);
+    const bandTarget = Math.round(1750 * areaFactor);
+    const lmcTarget = Math.round(160 * areaFactor);
+    const smcTarget = Math.round(70 * areaFactor);
+    const clusterTarget = 110; // 47 Tuc + Omega Cen + Jewel Box 精细解析微星
+
+    const maxTotal = fieldTarget + bandTarget + lmcTarget + smcTarget + clusterTarget;
+    bgR = new Float32Array(maxTotal);
+    bgTh = new Float32Array(maxTotal);
+    bgSize = new Float32Array(maxTotal);
+    bgAlpha = new Float32Array(maxTotal);
+    bgColor = new Uint8Array(maxTotal);
+    bgTwinkle = new Uint8Array(maxTotal);
+    bgPhase = new Float32Array(maxTotal);
+    bgSpeed = new Float32Array(maxTotal);
+
+    let idx = 0;
+    const pushStar = (rPx, th, size, alpha, sp, twinkle, seedIdx) => {
+      if (idx >= maxTotal || rPx > R * 0.995) return;
+      bgR[idx] = rPx;
+      bgTh[idx] = th;
+      bgSize[idx] = size;
+      bgAlpha[idx] = alpha;
+      bgColor[idx] = sp;
+      bgTwinkle[idx] = twinkle ? 1 : 0;
+      bgPhase[idx] = hash2(seedIdx, 91) * TAU;
+      bgSpeed[idx] = 0.7 + hash2(seedIdx, 97) * 2.1;
+      idx++;
+    };
+
+    // 1) 全天均匀深空微星（幂律星等分布：大量极细针尖星 + 少量中亮星）
+    for (let i = 0; i < fieldTarget; i++) {
+      const rr = Math.sqrt(hash2(i, 11)) * 0.992;
+      const th = hash2(i, 13) * TAU;
+      const m = hash2(i, 17);
+      const bright = Math.pow(m, 3.6);
+      const size = 1.6 + bright * 4.8; // 超采样精灵绘制尺寸（实际核心仅 ~0.4~1.3px）
+      const alpha = 0.16 + bright * 0.82;
+      const sp = pickSpectral(hash2(i, 19));
+      pushStar(rr * R, th, size, alpha, sp, m > 0.84, i);
+    }
+
+    // 2) 银河带高密星尘（沿银道面分布，并在煤袋暗星云处自然减密）
+    for (let i = 0; i < bandTarget; i++) {
+      const l = hash2(i, 23) * TAU;
+      // 高斯近似银纬分布：窄核 + 宽翼
+      const g1 = hash2(i, 29) + hash2(i, 31) + hash2(i, 37) - 1.5;
+      const b = g1 * (hash2(i, 41) < 0.55 ? 0.065 : 0.155);
+      const v = dirFromGalactic(l, b);
+      const decRad = Math.asin(clamp(v[2], -1, 1));
+      const rr = 1 + decRad / HALF_PI;
+      if (rr > 0.992 || rr < 0.01) continue;
+      const raDeg = ((Math.atan2(v[1], v[0]) / DEG) + 360) % 360;
+      const decDeg = decRad / DEG;
+
+      // 煤袋暗星云遮挡剔除（使暗星云边缘真实干净）
+      const dCoal = Math.hypot((raDeg - 192.4) * Math.cos(decRad), decDeg + 62.6);
+      if (dCoal < 2.2 && hash2(i, 43) < 0.82) continue;
+
+      const th = raDeg * DEG - RA0;
+      const m = hash2(i, 47);
+      const bright = Math.pow(m, 3.2);
+      const size = 1.45 + bright * 4.4;
+      const alpha = 0.14 + bright * 0.78;
+      const sp = pickSpectral(hash2(i, 53));
+      pushStar(rr * R, th, size, alpha, sp, m > 0.89, i + 50000);
+    }
+
+    // 3) 大小麦哲伦云内部解析微星（让河外星系呈现真实“星海颗粒感”）
+    const addGalaxyStars = (raC, decC, rxDeg, ryDeg, rot, count, seedBase) => {
+      const [r0, th0] = eqToPolar(raC, decC);
+      const x0 = r0 * Math.sin(th0);
+      const y0 = -r0 * Math.cos(th0);
+      const rxPx = rxDeg * DEG * scale;
+      const ryPx = ryDeg * DEG * scale;
+      const cr = Math.cos(rot);
+      const sr = Math.sin(rot);
+      for (let i = 0; i < count; i++) {
+        const u = (hash2(i + seedBase, 61) + hash2(i + seedBase, 67) - 1) * rxPx;
+        const v = (hash2(i + seedBase, 71) + hash2(i + seedBase, 73) - 1) * ryPx;
+        const dx = u * cr - v * sr;
+        const dy = u * sr + v * cr;
+        const x = x0 + dx;
+        const y = y0 + dy;
+        const rPx = Math.hypot(x, y);
+        const th = Math.atan2(x, -y);
+        const m = hash2(i + seedBase, 79);
+        const size = 1.35 + Math.pow(m, 2.8) * 2.8;
+        const alpha = 0.16 + Math.pow(m, 2.2) * 0.65;
+        const sp = m < 0.7 ? 1 : m < 0.9 ? 2 : 4;
+        pushStar(rPx, th, size, alpha, sp, false, seedBase + i);
+      }
+    };
+    addGalaxyStars(80.9, -69.75, 4.4, 2.2, -0.56, lmcTarget, 100000);
+    addGalaxyStars(13.2, -72.83, 2.2, 1.3, 0.38, smcTarget, 120000);
+
+    // 4) 球状星团 & 疏散星团（47 Tucanae / Omega Centauri / 珠宝盒星团 NGC 4755）
+    const addGlobular = (raC, decC, radiusDeg, count, seedBase, colorful) => {
+      const [r0, th0] = eqToPolar(raC, decC);
+      const x0 = r0 * Math.sin(th0);
+      const y0 = -r0 * Math.cos(th0);
+      const radPx = radiusDeg * DEG * scale;
+      for (let i = 0; i < count; i++) {
+        // 越靠近星团核心越密集
+        const d = Math.pow(hash2(i + seedBase, 83), 2.1) * radPx;
+        const a = hash2(i + seedBase, 89) * TAU;
+        const x = x0 + Math.cos(a) * d;
+        const y = y0 + Math.sin(a) * d;
+        const m = hash2(i + seedBase, 97);
+        const size = 1.4 + Math.pow(m, 2.2) * 3.0;
+        const alpha = 0.25 + (1 - d / (radPx + 1)) * 0.65;
+        const sp = colorful ? (i % 5 === 0 ? 5 : i % 3 === 0 ? 1 : 2) : (m < 0.55 ? 3 : 4);
+        pushStar(Math.hypot(x, y), Math.atan2(x, -y), size, alpha, sp, m > 0.75, seedBase + i);
+      }
+    };
+    addGlobular(6.03, -72.081, 0.85, 44, 150000, false);   // 杜鹃座 47
+    addGlobular(201.70, -47.48, 0.95, 48, 160000, false);  // 半人马座 ω
+    addGlobular(193.41, -60.36, 0.42, 18, 170000, true);   // 珠宝盒星团 NGC 4755
+
+    bgCount = idx;
+
+    // 5) 亮星星表预处理
+    heroStars = CATALOG.map((s, i) => {
+      const [rPx, th] = eqToPolar(s.ra, s.dec);
+      const useSpike = CFG.spikeStrength > 0.02 && (s.hero || s.spike);
+      const baseSize = s.hero
+        ? clamp(58 - s.mag * 14, 48, 72)
+        : s.spike
+          ? clamp(42 - s.mag * 6, 30, 44)
+          : clamp(24 - s.mag * 4.2, 10, 22);
+      const img = useSpike
+        ? (s.hero ? HERO_SPIKE_SPRITES[s.sp] : SPIKE_SPRITES[s.sp])
+        : BRIGHT_SPRITES[s.sp];
+      return {
+        r: rPx,
+        th,
+        img,
+        size: baseSize,
+        alpha: s.hero ? 0.98 : clamp(0.92 - s.mag * 0.11, 0.46, 0.94),
+        phase: hash2(i, 211) * TAU,
+        speed: 0.55 + hash2(i, 223) * 1.45,
+        hero: !!s.hero,
+      };
+    });
+  }
+
+  // ---------------------------------------------------------------- 流星系统（细锐拟真）
+
+  function spawnMeteor(t) {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const angle = 0.28 + Math.random() * 0.42;
+    const speed = 780 + Math.random() * 680;
+    const warm = Math.random() < 0.28;
+    meteors.push({
+      x: dir > 0 ? w * (0.04 + Math.random() * 0.48) : w * (0.48 + Math.random() * 0.48),
+      y: h * (0.03 + Math.random() * 0.36),
+      vx: dir * Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      born: t,
+      life: 0.48 + Math.random() * 0.44,
+      len: 120 + Math.random() * 210,
+      tint: warm ? '255,214,168' : '168,218,255',
+    });
+  }
+
+  function drawMeteors(t) {
+    for (let i = meteors.length - 1; i >= 0; i--) {
+      const m = meteors[i];
+      const age = t - m.born;
+      if (age > m.life) {
+        meteors.splice(i, 1);
+        continue;
+      }
+      const p = age / m.life;
+      // 快亮慢灭的真实流星亮度包络
+      const fade = Math.pow(Math.sin(Math.PI * clamp(p, 0, 1)), 0.72) * (1 - p * 0.22);
+      const hx = m.x + m.vx * age;
+      const hy = m.y + m.vy * age;
+      const spd = Math.hypot(m.vx, m.vy) || 1;
+      const ux = m.vx / spd;
+      const uy = m.vy / spd;
+      const len = m.len * (0.35 + 0.65 * Math.min(1, p * 2.4));
+      const tx = hx - ux * len;
+      const ty = hy - uy * len;
+
+      // 渐细针状尾迹（用细三角形替代等宽粗线，观感大幅精致化）
+      const nx = -uy * 0.95;
+      const ny = ux * 0.95;
+      const grd = ctx.createLinearGradient(hx, hy, tx, ty);
+      grd.addColorStop(0.0, `rgba(255,255,255,${(0.96 * fade).toFixed(3)})`);
+      grd.addColorStop(0.16, `rgba(${m.tint},${(0.55 * fade).toFixed(3)})`);
+      grd.addColorStop(0.52, `rgba(${m.tint},${(0.14 * fade).toFixed(3)})`);
+      grd.addColorStop(1.0, `rgba(${m.tint},0)`);
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.moveTo(hx + nx, hy + ny);
+      ctx.lineTo(hx - nx, hy - ny);
+      ctx.lineTo(tx, ty);
+      ctx.closePath();
+      ctx.fill();
+
+      // 极小炽热头部闪点（避免模糊大圆球）
+      const hs = 11;
+      ctx.globalAlpha = clamp(fade, 0, 1);
+      ctx.drawImage(PIN_SPRITES[1], hx - hs / 2, hy - hs / 2, hs, hs);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------------------------------------------------------------- 主绘制循环
+
+  let bgGrad = null;
+
+  function paint(t, animate) {
+    const spin = animate ? t * (TAU / CFG.spinPeriod) : 0;
+
+    // 1) 深空底色（极细腻的深海黑蓝径向层次）
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = bgGrad || '#02040a';
+    ctx.fillRect(0, 0, w, h);
+
+    // 2) 烘焙银河与星云层（平滑旋转）
+    if (nebulaCanvas) {
+      ctx.save();
+      ctx.translate(poleX, poleY);
+      ctx.rotate(spin);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(nebulaCanvas, -nebulaCss / 2, -nebulaCss / 2, nebulaCss, nebulaCss);
+      ctx.restore();
+    }
+
+    // 3) 原生高分锐利背景星场（直接以物理像素分辨率旋转绘制，绝不模糊）
+    ctx.globalCompositeOperation = 'lighter';
+    const twAmt = 0.22 * CFG.twinkleStrength;
+    const pad = 12;
+
+    for (let i = 0; i < bgCount; i++) {
+      const ang = bgTh[i] + spin;
+      const r = bgR[i];
+      const x = poleX + r * Math.sin(ang);
+      const y = poleY - r * Math.cos(ang);
+      if (x < -pad || y < -pad || x > w + pad || y > h + pad) continue;
+
+      let a = bgAlpha[i];
+      if (bgTwinkle[i] && animate) {
+        a *= (1 - twAmt) + twAmt * Math.sin(t * bgSpeed[i] + bgPhase[i]);
+      }
+      const s = bgSize[i];
+      const hs = s * 0.5;
+      ctx.globalAlpha = a;
+      ctx.drawImage(PIN_SPRITES[bgColor[i]], x - hs, y - hs, s, s);
+    }
+
+    // 4) 南天真实亮星 + 固定角度光学星芒
+    const hTwAmt = 0.16 * CFG.twinkleStrength;
+    for (let i = 0; i < heroStars.length; i++) {
+      const st = heroStars[i];
+      const ang = st.th + spin;
+      const x = poleX + st.r * Math.sin(ang);
+      const y = poleY - st.r * Math.cos(ang);
+      if (x < -64 || y < -64 || x > w + 64 || y > h + 64) continue;
+
+      let tw = 1;
+      if (animate) {
+        tw =
+          (1 - hTwAmt) +
+          hTwAmt * 0.65 * Math.sin(t * st.speed + st.phase) +
+          hTwAmt * 0.35 * Math.sin(t * st.speed * 2.13 + st.phase * 1.6);
+      }
+      const size = st.size * (st.hero ? 0.96 + 0.04 * tw : 1);
+      const hs = size * 0.5;
+      ctx.globalAlpha = clamp(st.alpha * tw, 0, 1);
+      ctx.drawImage(st.img, x - hs, y - hs, size, size);
+    }
+
+    // 5) 精致流星
+    if (animate && meteorsOn && meteors.length > 0) {
+      drawMeteors(t);
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------------------------------------------------------------- 自适应尺寸与性能保护
+
+  function resize() {
+    w = Math.max(64, window.innerWidth);
+    h = Math.max(64, window.innerHeight);
+
+    dpr = clamp(window.devicePixelRatio || 1, 1, CFG.maxDpr);
+    if (degrade >= 2) dpr = Math.min(dpr, 1.25);
+    if (w * h * dpr * dpr > CFG.pixelBudget) {
+      dpr = Math.sqrt(CFG.pixelBudget / (w * h));
+    }
+    dpr = clamp(dpr, 0.85, CFG.maxDpr);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    poleX = w / 2;
+    poleY = h / 2;
+    R = Math.hypot(w / 2, h / 2) * 1.03;
+    scale = R / HALF_PI;
+
+    bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.48, 0, w * 0.5, h * 0.5, R);
+    bgGrad.addColorStop(0, '#050a16');
+    bgGrad.addColorStop(0.58, '#030610');
+    bgGrad.addColorStop(1, '#010308');
+
+    bakeNebula();
+    buildStarfields();
+    paint(lastFrame ? lastFrame / 1000 : 0, false);
+  }
+
+  function adapt() {
+    if (ema > 26) slowFrames += 1;
+    else slowFrames = Math.max(0, slowFrames - 2);
+
+    if (degrade === 0 && slowFrames > 140) {
+      degrade = 1;
+      meteorsOn = false;
+    } else if (degrade === 1 && slowFrames > 320) {
+      degrade = 2;
+      resize();
+    }
+  }
+
+  function frame(now) {
+    rafId = 0;
+    if (paused) return;
+
+    const t = now / 1000;
+    if (lastFrame) {
+      const dt = now - lastFrame;
+      if (dt > 0 && dt < 500) ema = ema * 0.93 + dt * 0.07;
+      adapt();
+    }
+    lastFrame = now;
+
+    if (now - lastPaint >= FRAME_INTERVAL - 1.5) {
+      lastPaint = now;
+      if (meteorsOn && t > nextMeteor) {
+        spawnMeteor(t);
+        const span = Math.max(2, CFG.meteorMaxInterval - CFG.meteorMinInterval);
+        nextMeteor = t + CFG.meteorMinInterval + Math.random() * span;
+      }
+      paint(t, true);
+    }
+
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (!rafId) rafId = requestAnimationFrame(frame);
+  }
+
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 200);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+    if (paused) {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = 0;
+    } else {
+      lastFrame = 0;
+      ema = 16.7;
+      slowFrames = 0;
+      start();
+    }
+  });
+
+  resize();
+  start();
+})();
+    </script>
+  </body>
+</html>
