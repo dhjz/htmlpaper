@@ -23,8 +23,8 @@
 | `MAX_ZIP_BYTES` | `3145728` | 单包最大字节（默认 3MB） |
 | `MAX_FILES` | `15` | 最多文件数 |
 | `ALLOWED_EXTS` | `.html,.css,...` | 允许的纯前端静态文件后缀 |
-| `RATE_LIMIT_PER_HOUR` | `3` | 单 IP 每小时限制次数 |
-| `RATE_LIMIT_PER_DAY` | `10` | 单 IP 每天限制次数 |
+| `RATE_LIMIT_PER_HOUR` | `5` | 全站每小时最多投稿次数（所有用户共享） |
+| `RATE_LIMIT_PER_DAY` | `30` | 全站每天最多投稿次数（所有用户共享） |
 
 ---
 

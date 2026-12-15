@@ -98,25 +98,23 @@ test('parseAndValidateZip: 拦截缺少 index.html、危险路径、非法后缀
   );
 });
 
-test('checkAndConsumeRateLimit: 按小时与按天严格限流', async () => {
+test('checkAndConsumeRateLimit: 全站全局按小时与按天限流（不区分 IP）', async () => {
   const config = getTestConfig({ RATE_LIMIT_PER_HOUR: '2', RATE_LIMIT_PER_DAY: '5' });
   const store = makeStore();
 
   const r1 = await checkAndConsumeRateLimit(store, '1.2.3.4', config);
-  const r2 = await checkAndConsumeRateLimit(store, '1.2.3.4', config);
-  const r3 = await checkAndConsumeRateLimit(store, '1.2.3.4', config);
+  const r2 = await checkAndConsumeRateLimit(store, '5.6.7.8', config);
+  const r3 = await checkAndConsumeRateLimit(store, '9.9.9.9', config);
 
   assert.equal(r1.allowed, true);
   assert.equal(r2.allowed, true);
   assert.equal(r3.allowed, false);
-
-  // 不同 IP 互不干扰
-  const rOther = await checkAndConsumeRateLimit(store, '5.6.7.8', config);
-  assert.equal(rOther.allowed, true);
+  assert.match(r3.reason, /全站每小时/);
 });
 
-test('handleUploadRequest: 完整模拟上传创建 PR 与第 4 次限流 429', async () => {
-  const config = getTestConfig({ RATE_LIMIT_PER_HOUR: '3', RATE_LIMIT_PER_DAY: '10' });
+test('handleUploadRequest: 默认全站每小时 5 次限制（第 6 次不同 IP 触发 429）', async () => {
+  const config = getTestConfig();
+  assert.equal(config.rateLimitPerHour, 5);
   const store = makeStore();
 
   const originalFetch = globalThis.fetch;
@@ -166,12 +164,12 @@ test('handleUploadRequest: 完整模拟上传创建 PR 与第 4 次限流 429', 
     const healthJson = await healthRes.json();
     assert.equal(healthJson.limits.maxFiles, 15);
 
-    // 2. 连续上传 3 次成功，第 4 次触发 429
+    // 2. 连续上传 5 次成功（不同 IP 共用全站配额），第 6 次触发 429
     const zipBytes = zipSync({
       'index.html': strToU8('<!doctype html><title>星河</title><body></body>'),
     });
 
-    for (let i = 1; i <= 4; i++) {
+    for (let i = 1; i <= 6; i++) {
       const form = new FormData();
       form.append('file', new Blob([zipBytes], { type: 'application/zip' }), 'star-river.zip');
       form.append('slug', `star-river-${i}`);
@@ -184,10 +182,10 @@ test('handleUploadRequest: 完整模拟上传创建 PR 与第 4 次限流 429', 
           headers: { Origin: 'https://example.com' },
           body: form,
         }),
-        { config, rateLimitStore: store, clientIp: '9.9.9.9' }
+        { config, rateLimitStore: store, clientIp: `10.0.0.${i}` }
       );
 
-      if (i <= 3) {
+      if (i <= 5) {
         assert.equal(res.status, 201);
         const body = await res.json();
         assert.equal(body.ok, true);

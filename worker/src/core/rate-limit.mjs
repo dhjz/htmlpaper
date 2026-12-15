@@ -21,18 +21,22 @@ export function createMemoryRateLimitStore() {
   };
 }
 
-/**
- * 基于 KV 存储执行 IP 小时/天双窗口限流
- */
-export async function checkAndConsumeRateLimit(store, ip, config) {
-  const safeIp = String(ip || 'unknown').replace(/[^a-zA-Z0-9.:_-]/g, '_');
+function getBucketKeys() {
   const nowSec = Math.floor(Date.now() / 1000);
   const hourBucket = Math.floor(nowSec / 3600);
   const dayBucket = Math.floor(nowSec / 86400);
+  return {
+    nowSec,
+    hourKey: `rl:global:h:${hourBucket}`,
+    dayKey: `rl:global:d:${dayBucket}`,
+  };
+}
 
-  const hourKey = `rl:h:${safeIp}:${hourBucket}`;
-  const dayKey = `rl:d:${safeIp}:${dayBucket}`;
-
+/**
+ * 检查全站全局小时/天双窗口限流（不区分用户）
+ */
+export async function checkRateLimit(store, config) {
+  const { nowSec, hourKey, dayKey } = getBucketKeys();
   const [hourRaw, dayRaw] = await Promise.all([store.get(hourKey), store.get(dayKey)]);
   const hourCount = Number(hourRaw || '0') || 0;
   const dayCount = Number(dayRaw || '0') || 0;
@@ -42,7 +46,9 @@ export async function checkAndConsumeRateLimit(store, ip, config) {
     return {
       allowed: false,
       retryAfterSeconds: retryAfter,
-      reason: `上传过于频繁，每小时最多提交 ${config.rateLimitPerHour} 次，请在 ${Math.ceil(retryAfter / 60)} 分钟后再试`,
+      reason: `全站每小时投稿已达上限（每小时最多 ${config.rateLimitPerHour} 次），请在 ${Math.ceil(retryAfter / 60)} 分钟后再试`,
+      hourCount,
+      dayCount,
       remainingHour: 0,
       remainingDay: Math.max(0, config.rateLimitPerDay - dayCount),
     };
@@ -53,23 +59,51 @@ export async function checkAndConsumeRateLimit(store, ip, config) {
     return {
       allowed: false,
       retryAfterSeconds: retryAfter,
-      reason: `今日提交次数已达上限（每日最多 ${config.rateLimitPerDay} 次），请明天再试`,
+      reason: `全站今日投稿已达上限（每日最多 ${config.rateLimitPerDay} 次），请明天再试`,
+      hourCount,
+      dayCount,
       remainingHour: 0,
       remainingDay: 0,
     };
   }
 
-  const nextHour = hourCount + 1;
-  const nextDay = dayCount + 1;
+  return {
+    allowed: true,
+    retryAfterSeconds: 0,
+    hourCount,
+    dayCount,
+    remainingHour: Math.max(0, config.rateLimitPerHour - hourCount),
+    remainingDay: Math.max(0, config.rateLimitPerDay - dayCount),
+  };
+}
+
+/**
+ * 扣减全站全局投稿配额（在文件校验通过后调用）
+ */
+export async function consumeRateLimit(store, config) {
+  const { hourKey, dayKey } = getBucketKeys();
+  const [hourRaw, dayRaw] = await Promise.all([store.get(hourKey), store.get(dayKey)]);
+  const nextHour = (Number(hourRaw || '0') || 0) + 1;
+  const nextDay = (Number(dayRaw || '0') || 0) + 1;
+
   await Promise.all([
     store.put(hourKey, String(nextHour), 3600 + 60),
     store.put(dayKey, String(nextDay), 86400 + 300),
   ]);
 
   return {
-    allowed: true,
-    retryAfterSeconds: 0,
     remainingHour: Math.max(0, config.rateLimitPerHour - nextHour),
     remainingDay: Math.max(0, config.rateLimitPerDay - nextDay),
+  };
+}
+
+export async function checkAndConsumeRateLimit(store, _ip, config) {
+  const status = await checkRateLimit(store, config);
+  if (!status.allowed) return status;
+  const after = await consumeRateLimit(store, config);
+  return {
+    allowed: true,
+    retryAfterSeconds: 0,
+    ...after,
   };
 }

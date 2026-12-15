@@ -97,7 +97,7 @@ npx serve . -l 8765
 2. 后端默认安全限额（均可通过环境变量调整）：
    - 单包体积上限：`3 MB`（解压总量上限 `12 MB`）
    - 最多文件数：`15` 个纯前端静态文件
-   - IP 限流：每小时 `3` 次、每天 `10` 次
+   - 全站限流（所有用户共享）：每小时 `5` 次、每天 `30` 次
 3. 部署完成后，将得到的接口地址填入 `static/index.js` 顶部的 `DEFAULT_UPLOAD_API`：
    ```js
    const DEFAULT_UPLOAD_API = 'https://your-worker.workers.dev/api';
