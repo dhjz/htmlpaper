@@ -103,9 +103,11 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
   }
 
   // 2. IP 频控校验（KV 记录）
+  console.log(`[upload-worker] POST /upload ip=${clientIp} contentLength=${contentLength}`);
   const store = rateLimitStore || createMemoryRateLimitStore();
   const limitResult = await checkAndConsumeRateLimit(store, clientIp, config);
   if (!limitResult.allowed) {
+    console.warn(`[upload-worker] rate-limited ip=${clientIp}`);
     return jsonResponse(
       { ok: false, error: limitResult.reason },
       429,
@@ -116,11 +118,12 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
     );
   }
 
-  // 3. 解析 multipart/form-data 并校验 ZIP
+  // 3. 解析 multipart/form-data 并校验文件
   let formData;
   try {
     formData = await request.formData();
-  } catch {
+  } catch (err) {
+    console.warn('[upload-worker] invalid formData:', err?.message || err);
     return jsonResponse({ ok: false, error: '请使用 multipart/form-data 上传压缩包' }, 400, corsHeaders);
   }
 
@@ -141,10 +144,12 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
       author: formData.get('author'),
     });
 
+    console.log(`[upload-worker] validated slug=${parsed.slug} files=${parsed.files.length} bytes=${parsed.totalBytes}`);
     const prResult = await submitWallpaperPR(config, {
       ...parsed,
       clientIp,
     });
+    console.log(`[upload-worker] created PR #${prResult.prNumber} for ${parsed.slug}`);
 
     return jsonResponse(
       {

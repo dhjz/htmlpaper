@@ -4,28 +4,41 @@ import { createMemoryRateLimitStore } from '../core/rate-limit.mjs';
 import { handleUploadRequest } from '../core/handler.mjs';
 
 function createNetlifyBlobsStore() {
+  const fallback = createMemoryRateLimitStore();
+  let store = null;
   try {
-    const store = getStore('lumina-rate-limit');
-    return {
-      async get(key) {
+    store = getStore('lumina-rate-limit');
+  } catch (err) {
+    console.warn('[netlify-blobs] init fallback:', err?.message || err);
+    return fallback;
+  }
+
+  return {
+    async get(key) {
+      try {
         const record = await store.get(key, { type: 'json' });
         if (!record) return null;
         if (record.expiresAt && Date.now() > record.expiresAt) {
           return null;
         }
         return record.value ?? null;
-      },
-      async put(key, value, ttlSeconds) {
+      } catch (err) {
+        console.warn('[netlify-blobs] get fallback:', err?.message || err);
+        return fallback.get(key);
+      }
+    },
+    async put(key, value, ttlSeconds) {
+      try {
         await store.setJSON(key, {
           value: String(value),
           expiresAt: Date.now() + ttlSeconds * 1000,
         });
-      },
-    };
-  } catch {
-    // 本地未启用 Netlify Blobs 时优雅降级为内存存储
-    return createMemoryRateLimitStore();
-  }
+      } catch (err) {
+        console.warn('[netlify-blobs] put fallback:', err?.message || err);
+        await fallback.put(key, value, ttlSeconds);
+      }
+    },
+  };
 }
 
 export default async function netlifyHandler(request, context) {
