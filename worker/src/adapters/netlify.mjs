@@ -43,11 +43,22 @@ function createNetlifyBlobsStore() {
 
 export default async function netlifyHandler(request, context) {
   const config = loadConfig((key) => {
-    if (typeof Netlify !== 'undefined' && Netlify.env?.get) {
-      return Netlify.env.get(key);
+    try {
+      if (typeof Netlify !== 'undefined' && typeof Netlify.env?.get === 'function') {
+        const netlifyVal = Netlify.env.get(key);
+        if (netlifyVal !== undefined && netlifyVal !== null && netlifyVal !== '') {
+          return netlifyVal;
+        }
+      }
+    } catch (err) {
+      console.warn(`[netlify-env] Netlify.env.get(${key}) failed:`, err?.message || err);
     }
-    return process.env[key];
+    return typeof process !== 'undefined' ? process.env?.[key] : undefined;
   });
+
+  console.log(
+    `[netlify-env] owner=${Boolean(config.githubOwner)} repo=${Boolean(config.githubRepo)} token=${Boolean(config.githubToken)} branch=${config.githubBaseBranch}`
+  );
 
   const rateLimitStore = createNetlifyBlobsStore();
   const clientIp =

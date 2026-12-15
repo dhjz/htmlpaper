@@ -75,8 +75,12 @@ async function mapWithConcurrency(items, limit, fn) {
  */
 export async function submitWallpaperPR(config, payload) {
   const { githubOwner: owner, githubRepo: repo, githubBaseBranch: baseBranch, papersPrefix } = config;
-  if (!owner || !repo || !config.githubToken) {
-    throw new GitHubApiError('服务端未配置 GITHUB_OWNER / GITHUB_REPO / GITHUB_TOKEN', 500);
+  const missing = [];
+  if (!owner) missing.push('GITHUB_OWNER');
+  if (!repo) missing.push('GITHUB_REPO');
+  if (!config.githubToken) missing.push('GITHUB_TOKEN');
+  if (missing.length > 0) {
+    throw new GitHubApiError(`服务端未配置环境变量: ${missing.join(', ')}`, 500);
   }
 
   const { slug, name, desc, tags, files, totalBytes, clientIp } = payload;
