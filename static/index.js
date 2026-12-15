@@ -601,19 +601,63 @@
           .slice(0, 48);
       }
 
-      async function inspectSelectedZip(file) {
+      function prefillUploadMetaFromHtml(htmlText, fallbackSlugSource) {
+        const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        if (titleMatch?.[1] && !uploadForm.name) {
+          uploadForm.name = titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 60);
+        }
+
+        const metaTags = htmlText.matchAll(/<meta\s+([^>]*?)>/gi);
+        for (const m of metaTags) {
+          const attrs = m[1];
+          const nameMatch = attrs.match(/\bname\s*=\s*(['"])(.*?)\1/i);
+          const contentMatch = attrs.match(/\bcontent\s*=\s*(['"])([\s\S]*?)\1/i);
+          if (!nameMatch || !contentMatch) continue;
+          const key = nameMatch[2].trim().toLowerCase();
+          const val = contentMatch[2].replace(/\s+/g, ' ').trim();
+          if (key === 'description' && val && !uploadForm.desc) {
+            uploadForm.desc = val.slice(0, 200);
+          } else if (key === 'keywords' && val && !uploadForm.tagsText) {
+            const tags = val.split(/[,，、]/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+            if (tags.length > 0) uploadForm.tagsText = tags.join(', ');
+          }
+        }
+
+        if (!uploadForm.slug) {
+          const baseSlug = sanitizeClientSlug(fallbackSlugSource);
+          uploadForm.slug = baseSlug || `wall-${Date.now().toString(36)}`;
+        }
+      }
+
+      async function inspectSelectedFile(file) {
         uploadError.value = '';
         uploadResult.value = null;
         uploadZipSummary.value = '';
         uploadFile.value = null;
 
         if (!file) return;
-        if (!file.name.toLowerCase().endsWith('.zip')) {
-          uploadError.value = '请选择 .zip 格式的压缩包文件';
+        const lowerName = file.name.toLowerCase();
+        const isHtml = lowerName.endsWith('.html') || lowerName.endsWith('.htm');
+        const isZip = lowerName.endsWith('.zip');
+        if (!isHtml && !isZip) {
+          uploadError.value = '请选择 .html / .htm 单文件或 .zip 压缩包';
           return;
         }
         if (file.size > uploadLimits.value.maxZipBytes) {
-          uploadError.value = `压缩包超过 ${uploadLimitMb.value} MB 上限，请精简后再上传`;
+          uploadError.value = `文件超过 ${uploadLimitMb.value} MB 上限，请精简后再上传`;
+          return;
+        }
+
+        if (isHtml) {
+          try {
+            const htmlText = await file.text();
+            prefillUploadMetaFromHtml(htmlText, file.name.replace(/\.(html?)$/i, ''));
+            uploadFile.value = file;
+            uploadZipSummary.value = '单文件 HTML（入库自动命名为 index.html）';
+          } catch (err) {
+            console.error(err);
+            uploadError.value = '无法读取该 HTML 文件';
+          }
           return;
         }
 
@@ -675,15 +719,7 @@
           }
 
           const htmlText = await zip.files[rawNames[indexIdx]].async('string');
-          const titleMatch = htmlText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-          if (titleMatch?.[1] && !uploadForm.name) {
-            uploadForm.name = titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 60);
-          }
-
-          if (!uploadForm.slug) {
-            const baseSlug = sanitizeClientSlug(topDir || file.name.replace(/\.zip$/i, ''));
-            uploadForm.slug = baseSlug || `wall-${Date.now().toString(36)}`;
-          }
+          prefillUploadMetaFromHtml(htmlText, topDir || file.name.replace(/\.zip$/i, ''));
 
           uploadFile.value = file;
           uploadZipSummary.value = `已预检 ${normalizedNames.length} 个有效文件`;
@@ -695,20 +731,20 @@
 
       function handleUploadFileSelect(e) {
         const file = e.target.files?.[0];
-        inspectSelectedZip(file);
+        inspectSelectedFile(file);
         e.target.value = '';
       }
 
       function handleUploadDrop(e) {
         uploadDragging.value = false;
         const file = e.dataTransfer?.files?.[0];
-        inspectSelectedZip(file);
+        inspectSelectedFile(file);
       }
 
       async function submitUpload() {
         uploadError.value = '';
         if (!uploadFile.value) {
-          uploadError.value = '请先选择壁纸 ZIP 压缩包';
+          uploadError.value = '请先选择 HTML 文件或 ZIP 压缩包';
           return;
         }
         const endpoint = normalizeApiEndpoint(uploadApiBase.value, '/upload');

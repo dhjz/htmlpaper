@@ -1,4 +1,4 @@
-import { parseAndValidateZip, ValidationError } from './zip-guard.mjs';
+import { parseAndValidateUpload, ValidationError } from './zip-guard.mjs';
 import { checkAndConsumeRateLimit, createMemoryRateLimitStore } from './rate-limit.mjs';
 import { submitWallpaperPR, GitHubApiError } from './github.mjs';
 
@@ -130,8 +130,10 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
   }
 
   try {
-    const zipBuffer = new Uint8Array(await file.arrayBuffer());
-    const parsed = parseAndValidateZip(zipBuffer, config, {
+    const fileBuffer = new Uint8Array(await file.arrayBuffer());
+    const parsed = parseAndValidateUpload(fileBuffer, config, {
+      fileName: file.name || '',
+      mimeType: file.type || '',
       slug: formData.get('slug'),
       name: formData.get('name'),
       desc: formData.get('desc'),

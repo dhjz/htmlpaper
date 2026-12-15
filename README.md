@@ -12,7 +12,7 @@
 - **沉浸式全屏预览 HUD**：底部磨砂悬浮操作栏静置 `3.2s` 自动隐藏，支持 `←` / `→` 切换壁纸、`F` 键浏览器原生全屏、`ESC` 退出及全屏内直接下载。
 - **一键打包下载 ZIP**：前端通过 `JSZip` 将壁纸 `index.html` 及其关联静态资源打包至压缩包根目录（`*.zip`），解压即可直接打开或导入 Wallpaper Engine / Lively Wallpaper。
 - **纯静态自动同步（GitHub Actions）**：往 `papers/` 目录新增壁纸推送到 `main` 分支后，工作流自动运行 `node build-data.mjs` 提取元信息并更新 `data.json`。
-- **可选双平台投稿后端（Cloudflare / Netlify）**：支持免密上传压缩包、IP KV 限流并自动创建 GitHub Pull Request；未部署或接口不可达时自动隐藏前端「投稿壁纸」按钮。
+- **可选双平台投稿后端（Cloudflare / Netlify）**：支持免密上传**单个 HTML（自动命名为 `index.html`）或 `.zip` 压缩包**、IP KV 限流并自动创建 GitHub Pull Request；未部署或接口不可达时自动隐藏前端「投稿壁纸」按钮。
 
 ---
 

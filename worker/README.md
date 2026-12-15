@@ -1,6 +1,6 @@
 # Lumina Wall 投稿上传后端（Cloudflare Workers / Netlify Functions 双平台）
 
-提供免密投稿压缩包上传接口，经过严格文件校验与 IP KV 限流后，自动通过 GitHub REST API 创建 Pull Request；PR 合并后由 `.github/workflows/sync-data.yml` 自动更新 `data.json`。
+提供免密投稿（支持单个 `.html` 文件自动命名为 `index.html`，或 `.zip` 压缩包）接口，经过严格文件校验与 IP KV 限流后，自动通过 GitHub REST API 创建 Pull Request；PR 合并后由 `.github/workflows/sync-data.yml` 自动更新 `data.json`。
 
 ## 目录结构
 

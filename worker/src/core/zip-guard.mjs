@@ -76,23 +76,107 @@ export function sanitizeSlug(rawSlug) {
   return '';
 }
 
-/**
- * 解析并严格校验上传的 ZIP 压缩包
- */
-export function parseAndValidateZip(zipBytes, config, formMeta = {}) {
-  if (!(zipBytes instanceof Uint8Array) || zipBytes.byteLength === 0) {
-    throw new ValidationError('未检测到有效的 ZIP 文件内容');
+function isZipMagic(bytes) {
+  return bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+}
+
+function isSingleHtmlFile(bytes, fileName = '', mimeType = '') {
+  if (isZipMagic(bytes)) return false;
+  const lowerName = String(fileName).trim().toLowerCase();
+  const lowerMime = String(mimeType).trim().toLowerCase();
+  return lowerName.endsWith('.html') || lowerName.endsWith('.htm') || lowerMime.includes('text/html');
+}
+
+function finalizeUploadEntries({ entries, indexEntry, existingMetaEntry, detectedSlugSource, totalBytes, formMeta }) {
+  const indexHtmlText = new TextDecoder('utf-8', { fatal: false }).decode(indexEntry.bytes);
+  const htmlMeta = extractHtmlMetaFromText(indexHtmlText);
+
+  let existingMeta = {};
+  if (existingMetaEntry) {
+    try {
+      existingMeta = JSON.parse(new TextDecoder().decode(existingMetaEntry.bytes)) || {};
+    } catch {
+      throw new ValidationError('压缩包内的 meta.json 不是合法的 JSON 格式');
+    }
   }
-  if (zipBytes.byteLength > config.maxZipBytes) {
+
+  const finalTags = Array.isArray(formMeta.tags) && formMeta.tags.length > 0
+    ? formMeta.tags.slice(0, 6)
+    : Array.isArray(existingMeta.tags) && existingMeta.tags.length > 0
+      ? existingMeta.tags.slice(0, 6)
+      : htmlMeta.tags.length > 0
+        ? htmlMeta.tags.slice(0, 6)
+        : ['社区投稿'];
+
+  const finalName = (formMeta.name || existingMeta.name || htmlMeta.title || '').trim().slice(0, 60);
+  const finalDesc = (formMeta.desc || existingMeta.desc || htmlMeta.desc || '').trim().slice(0, 200);
+  const finalAuthor = (formMeta.author || existingMeta.author || 'Community').trim().slice(0, 40);
+
+  let slug = sanitizeSlug(formMeta.slug || detectedSlugSource);
+  if (!slug) {
+    const rand = Math.random().toString(36).slice(2, 6);
+    slug = `wall-${Date.now().toString(36)}-${rand}`;
+  }
+
+  // 若表单补充了元信息或原包没有 meta.json 且表单有填写，则生成规范的 meta.json
+  const shouldWriteMeta =
+    Boolean(formMeta.name || formMeta.desc || (formMeta.tags && formMeta.tags.length > 0)) &&
+    !existingMetaEntry;
+
+  if (shouldWriteMeta) {
+    const metaPayload = {
+      name: finalName || slug,
+      desc: finalDesc || '社区投稿 HTML 动态壁纸。',
+      tags: finalTags,
+      author: finalAuthor,
+    };
+    entries.push({
+      path: 'meta.json',
+      bytes: new TextEncoder().encode(JSON.stringify(metaPayload, null, 2) + '\n'),
+    });
+  }
+
+  return {
+    slug,
+    name: finalName || slug,
+    desc: finalDesc,
+    tags: finalTags,
+    files: entries,
+    totalBytes,
+  };
+}
+
+/**
+ * 解析并严格校验上传的壁纸文件（支持单 HTML 文件自动命名为 index.html，或标准 ZIP 压缩包）
+ */
+export function parseAndValidateUpload(fileBytes, config, formMeta = {}) {
+  if (!(fileBytes instanceof Uint8Array) || fileBytes.byteLength === 0) {
+    throw new ValidationError('未检测到有效的文件内容');
+  }
+  if (fileBytes.byteLength > config.maxZipBytes) {
     const mb = (config.maxZipBytes / (1024 * 1024)).toFixed(1);
-    throw new ValidationError(`压缩包体积超过限制（最大允许 ${mb} MB）`, 413);
+    throw new ValidationError(`文件体积超过限制（最大允许 ${mb} MB）`, 413);
+  }
+
+  const fileName = String(formMeta.fileName || '');
+  if (isSingleHtmlFile(fileBytes, fileName, formMeta.mimeType)) {
+    const htmlEntry = { path: 'index.html', bytes: fileBytes };
+    const baseName = fileName.replace(/\.(html?)$/i, '');
+    return finalizeUploadEntries({
+      entries: [htmlEntry],
+      indexEntry: htmlEntry,
+      existingMetaEntry: null,
+      detectedSlugSource: baseName,
+      totalBytes: fileBytes.byteLength,
+      formMeta,
+    });
   }
 
   let unzipped;
   try {
-    unzipped = unzipSync(zipBytes);
+    unzipped = unzipSync(fileBytes);
   } catch {
-    throw new ValidationError('ZIP 文件格式损坏或无法解压');
+    throw new ValidationError('文件不是有效的 ZIP 压缩包或 HTML 文件');
   }
 
   let entries = [];
@@ -159,60 +243,16 @@ export function parseAndValidateZip(zipBytes, config, formMeta = {}) {
     throw new ValidationError('壁纸目录必须包含入口文件 index.html');
   }
 
-  const indexHtmlText = new TextDecoder('utf-8', { fatal: false }).decode(indexEntry.bytes);
-  const htmlMeta = extractHtmlMetaFromText(indexHtmlText);
-
-  let existingMeta = {};
-  if (existingMetaEntry) {
-    try {
-      existingMeta = JSON.parse(new TextDecoder().decode(existingMetaEntry.bytes)) || {};
-    } catch {
-      throw new ValidationError('压缩包内的 meta.json 不是合法的 JSON 格式');
-    }
-  }
-
-  const finalTags = Array.isArray(formMeta.tags) && formMeta.tags.length > 0
-    ? formMeta.tags.slice(0, 6)
-    : Array.isArray(existingMeta.tags) && existingMeta.tags.length > 0
-      ? existingMeta.tags.slice(0, 6)
-      : htmlMeta.tags.length > 0
-        ? htmlMeta.tags.slice(0, 6)
-        : ['社区投稿'];
-
-  const finalName = (formMeta.name || existingMeta.name || htmlMeta.title || '').trim().slice(0, 60);
-  const finalDesc = (formMeta.desc || existingMeta.desc || htmlMeta.desc || '').trim().slice(0, 200);
-  const finalAuthor = (formMeta.author || existingMeta.author || 'Community').trim().slice(0, 40);
-
-  let slug = sanitizeSlug(formMeta.slug || detectedRootFolder);
-  if (!slug) {
-    const rand = Math.random().toString(36).slice(2, 6);
-    slug = `wall-${Date.now().toString(36)}-${rand}`;
-  }
-
-  // 若表单补充了元信息或原包没有 meta.json 且表单有填写，则生成规范的 meta.json
-  const shouldWriteMeta =
-    Boolean(formMeta.name || formMeta.desc || (formMeta.tags && formMeta.tags.length > 0)) &&
-    !existingMetaEntry;
-
-  if (shouldWriteMeta) {
-    const metaPayload = {
-      name: finalName || slug,
-      desc: finalDesc || '社区投稿 HTML 动态壁纸。',
-      tags: finalTags,
-      author: finalAuthor,
-    };
-    entries.push({
-      path: 'meta.json',
-      bytes: new TextEncoder().encode(JSON.stringify(metaPayload, null, 2) + '\n'),
-    });
-  }
-
-  return {
-    slug,
-    name: finalName || slug,
-    desc: finalDesc,
-    tags: finalTags,
-    files: entries,
+  return finalizeUploadEntries({
+    entries,
+    indexEntry,
+    existingMetaEntry,
+    detectedSlugSource: detectedRootFolder,
     totalBytes: totalUnzippedBytes,
-  };
+    formMeta,
+  });
+}
+
+export function parseAndValidateZip(zipBytes, config, formMeta = {}) {
+  return parseAndValidateUpload(zipBytes, config, formMeta);
 }

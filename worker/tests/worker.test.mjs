@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';
 import { loadConfig } from '../src/core/config.mjs';
-import { parseAndValidateZip, ValidationError } from '../src/core/zip-guard.mjs';
+import { parseAndValidateUpload, parseAndValidateZip, ValidationError } from '../src/core/zip-guard.mjs';
 import { checkAndConsumeRateLimit } from '../src/core/rate-limit.mjs';
 import { handleUploadRequest } from '../src/core/handler.mjs';
 
@@ -196,6 +196,92 @@ test('handleUploadRequest: 完整模拟上传创建 PR 与第 4 次限流 429', 
         assert.equal(res.status, 429);
       }
     }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('parseAndValidateUpload: 直接上传单 HTML 文件自动命名为 index.html 并提取元信息', () => {
+  const config = getTestConfig();
+  const htmlBytes = strToU8(
+    '<!doctype html><html><head><title>极简星光</title><meta name="description" content="单文件星空"><meta name="keywords" content="星空宇宙,极简现代"></head><body></body></html>'
+  );
+
+  const result = parseAndValidateUpload(htmlBytes, config, {
+    fileName: 'Minimal-Star.html',
+    mimeType: 'text/html',
+  });
+
+  assert.equal(result.slug, 'minimal-star');
+  assert.equal(result.name, '极简星光');
+  assert.equal(result.desc, '单文件星空');
+  assert.deepEqual(result.tags, ['星空宇宙', '极简现代']);
+  assert.equal(result.files.length, 1);
+  assert.equal(result.files[0].path, 'index.html');
+});
+
+test('handleUploadRequest: 直接上传单 HTML 创建 PR（自动存为 papers/<slug>/index.html）', async () => {
+  const config = getTestConfig();
+  const store = makeStore();
+  const committedTreePaths = [];
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('/contents/papers/')) {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (u.includes('/git/ref/heads/main')) {
+      return new Response(JSON.stringify({ object: { sha: 'base-commit' } }), { status: 200 });
+    }
+    if (u.includes('/git/commits/base-commit')) {
+      return new Response(JSON.stringify({ tree: { sha: 'base-tree' } }), { status: 200 });
+    }
+    if (u.endsWith('/git/blobs')) {
+      return new Response(JSON.stringify({ sha: 'blob-sha' }), { status: 201 });
+    }
+    if (u.endsWith('/git/trees')) {
+      const parsedBody = JSON.parse(opts.body);
+      for (const item of parsedBody.tree) committedTreePaths.push(item.path);
+      return new Response(JSON.stringify({ sha: 'new-tree' }), { status: 201 });
+    }
+    if (u.endsWith('/git/commits')) {
+      return new Response(JSON.stringify({ sha: 'new-commit' }), { status: 201 });
+    }
+    if (u.endsWith('/git/refs')) {
+      return new Response(JSON.stringify({ ref: 'refs/heads/upload/test' }), { status: 201 });
+    }
+    if (u.endsWith('/pulls')) {
+      return new Response(
+        JSON.stringify({ number: 99, html_url: 'https://github.com/demo-user/htmlpaper/pull/99' }),
+        { status: 201 }
+      );
+    }
+    throw new Error('Unexpected fetch URL: ' + u);
+  };
+
+  try {
+    const form = new FormData();
+    form.append(
+      'file',
+      new Blob(['<!doctype html><title>单文件流光</title><body></body>'], { type: 'text/html' }),
+      'Fluid-Glow.html'
+    );
+
+    const res = await handleUploadRequest(
+      new Request('https://api.example.com/api/upload', {
+        method: 'POST',
+        headers: { Origin: 'https://example.com' },
+        body: form,
+      }),
+      { config, rateLimitStore: store, clientIp: '8.8.8.8' }
+    );
+
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.data.slug, 'fluid-glow');
+    assert.deepEqual(committedTreePaths, ['papers/fluid-glow/index.html']);
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -515,7 +515,7 @@
           <div class="upload-header">
             <div>
               <h2>投稿动态壁纸</h2>
-              <p>上传标准 ZIP（必须含 index.html，单包 ≤ {{ uploadLimitMb }} MB，最多 {{ uploadLimits.maxFiles }} 个纯前端文件）</p>
+              <p>支持单个 HTML（自动存为 index.html）或 ZIP 压缩包（≤ {{ uploadLimitMb }} MB，最多 {{ uploadLimits.maxFiles }} 个纯前端文件）</p>
             </div>
             <button type="button" class="dialog-close" aria-label="关闭弹窗" @click="closeUploadModal">
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -550,7 +550,7 @@
               <input
                 ref="uploadFileInput"
                 type="file"
-                accept=".zip,application/zip"
+                accept=".zip,.html,.htm,application/zip,text/html"
                 hidden
                 @change="handleUploadFileSelect"
               />
@@ -558,8 +558,8 @@
                 <svg class="dropzone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
                   <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" stroke-linecap="round" stroke-linejoin="round" />
                 </svg>
-                <strong>拖拽 ZIP 压缩包至此，或点击选择文件</strong>
-                <span>支持直接打包 index.html 或包含一层壁纸目录的压缩包</span>
+                <strong>拖拽单个 HTML 或 ZIP 压缩包至此，或点击选择</strong>
+                <span>支持直接上传单文件 HTML（自动命名为 index.html）或壁纸目录 ZIP</span>
               </template>
               <template v-else>
                 <div class="selected-file">
