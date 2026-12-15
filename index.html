@@ -65,6 +65,7 @@
 
         <div class="header-actions">
           <button
+            v-if="uploadAvailable"
             type="button"
             class="btn-upload-entry"
             @click="openUploadModal"

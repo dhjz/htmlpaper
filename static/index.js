@@ -46,6 +46,7 @@
       const downloadProgress = ref(0);
 
       // 投稿上传状态
+      const uploadAvailable = ref(false);
       const uploadModalOpen = ref(false);
       const uploadDragging = ref(false);
       const uploadFile = ref(null);
@@ -523,18 +524,35 @@
 
       async function syncUploadLimits() {
         const endpoint = normalizeApiEndpoint(uploadApiBase.value, '/health');
-        if (!endpoint) return;
+        if (!endpoint) {
+          uploadAvailable.value = false;
+          return;
+        }
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
         try {
-          const res = await fetch(endpoint);
-          if (!res.ok) return;
-          const data = await res.json();
-          if (data?.ok && data.limits) {
-            uploadLimits.value = {
-              ...uploadLimits.value,
-              ...data.limits,
-            };
+          const res = await fetch(endpoint, { signal: controller.signal, cache: 'no-cache' });
+          if (!res.ok) {
+            uploadAvailable.value = false;
+            return;
           }
-        } catch (_) {}
+          const data = await res.json();
+          if (data?.ok) {
+            uploadAvailable.value = true;
+            if (data.limits) {
+              uploadLimits.value = {
+                ...uploadLimits.value,
+                ...data.limits,
+              };
+            }
+          } else {
+            uploadAvailable.value = false;
+          }
+        } catch (_) {
+          uploadAvailable.value = false;
+        } finally {
+          clearTimeout(timer);
+        }
       }
 
       function resetUploadForm() {
@@ -762,6 +780,7 @@
 
       onMounted(() => {
         fetchWallpapers();
+        syncUploadLimits();
         window.addEventListener('keydown', handleKeydown);
         document.addEventListener('fullscreenchange', handleFullscreenChange);
       });
@@ -805,6 +824,7 @@
         hudPinned,
         downloadingPath,
         downloadProgress,
+        uploadAvailable,
         uploadModalOpen,
         uploadDragging,
         uploadFile,

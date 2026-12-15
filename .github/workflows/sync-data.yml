@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   build-data:
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -36,6 +36,6 @@ jobs:
             echo "data.json is already up to date."
           else
             git add data.json
-            git commit -m "chore: sync data.json [skip ci]"
+            git commit -m "chore: sync data.json"
             git push
           fi
