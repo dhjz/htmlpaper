@@ -741,6 +741,16 @@
         inspectSelectedFile(file);
       }
 
+      function arrayBufferToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        const CHUNK_SIZE = 0x8000;
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK_SIZE));
+        }
+        return btoa(binary);
+      }
+
       async function submitUpload() {
         uploadError.value = '';
         if (!uploadFile.value) {
@@ -760,16 +770,23 @@
 
         uploading.value = true;
         try {
-          const form = new FormData();
-          form.append('file', uploadFile.value);
-          form.append('slug', cleanSlug);
-          if (uploadForm.name) form.append('name', uploadForm.name);
-          if (uploadForm.desc) form.append('desc', uploadForm.desc);
-          if (uploadForm.tagsText) form.append('tags', uploadForm.tagsText);
+          const buf = await uploadFile.value.arrayBuffer();
+          const payload = {
+            fileName: uploadFile.value.name,
+            mimeType: uploadFile.value.type || '',
+            fileBase64: arrayBufferToBase64(buf),
+            slug: cleanSlug,
+            name: uploadForm.name || '',
+            desc: uploadForm.desc || '',
+            tags: uploadForm.tagsText || '',
+          };
 
           const res = await fetch(endpoint, {
             method: 'POST',
-            body: form,
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(payload),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok || !data?.ok) {

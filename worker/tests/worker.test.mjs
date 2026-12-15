@@ -284,3 +284,78 @@ test('handleUploadRequest: 直接上传单 HTML 创建 PR（自动存为 papers/
     globalThis.fetch = originalFetch;
   }
 });
+
+test('handleUploadRequest: 支持 application/json Base64 上传单 HTML 并创建 PR', async () => {
+  const config = getTestConfig();
+  const store = makeStore();
+  const committedTreePaths = [];
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('/contents/papers/')) {
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (u.includes('/git/ref/heads/main')) {
+      return new Response(JSON.stringify({ object: { sha: 'base-commit' } }), { status: 200 });
+    }
+    if (u.includes('/git/commits/base-commit')) {
+      return new Response(JSON.stringify({ tree: { sha: 'base-tree' } }), { status: 200 });
+    }
+    if (u.endsWith('/git/blobs')) {
+      return new Response(JSON.stringify({ sha: 'blob-sha' }), { status: 201 });
+    }
+    if (u.endsWith('/git/trees')) {
+      const parsedBody = JSON.parse(opts.body);
+      for (const item of parsedBody.tree) committedTreePaths.push(item.path);
+      return new Response(JSON.stringify({ sha: 'new-tree' }), { status: 201 });
+    }
+    if (u.endsWith('/git/commits')) {
+      return new Response(JSON.stringify({ sha: 'new-commit' }), { status: 201 });
+    }
+    if (u.endsWith('/git/refs')) {
+      return new Response(JSON.stringify({ ref: 'refs/heads/upload/test' }), { status: 201 });
+    }
+    if (u.endsWith('/pulls')) {
+      return new Response(
+        JSON.stringify({ number: 108, html_url: 'https://github.com/demo-user/htmlpaper/pull/108' }),
+        { status: 201 }
+      );
+    }
+    throw new Error('Unexpected fetch URL: ' + u);
+  };
+
+  try {
+    const htmlBase64 = Buffer.from('<!doctype html><title>月下烟火</title><body></body>').toString('base64');
+    const res = await handleUploadRequest(
+      new Request('https://api.example.com/api/upload', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fileName: 'moonfireworks_wallpaper (8).html',
+          mimeType: 'text/html',
+          fileBase64: htmlBase64,
+          slug: 'moonfireworks-wallpaper-8',
+          name: '月下烟火',
+          desc: '绚丽烟花',
+          tags: '烟花壁纸, 动态壁纸',
+        }),
+      }),
+      { config, rateLimitStore: store, clientIp: '1.1.1.1' }
+    );
+
+    assert.equal(res.status, 201);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.data.prNumber, 108);
+    assert.deepEqual(committedTreePaths, [
+      'papers/moonfireworks-wallpaper-8/index.html',
+      'papers/moonfireworks-wallpaper-8/meta.json',
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

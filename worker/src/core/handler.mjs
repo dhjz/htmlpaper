@@ -43,11 +43,25 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
 
 function parseTagsField(raw) {
   if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s).trim()).filter(Boolean).slice(0, 6);
+  }
   return String(raw)
     .split(/[,，、]/)
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 6);
+}
+
+function base64ToUint8(base64Str) {
+  const clean = String(base64Str || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  if (!clean) return new Uint8Array(0);
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 /**
@@ -98,8 +112,9 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
     return jsonResponse({ ok: false, error: 'Not Found' }, 404, corsHeaders);
   }
 
-  // 1. Content-Length 快速前置拦截
-  if (contentLength > config.maxZipBytes + 128 * 1024) {
+  // 1. Content-Length 快速前置拦截（兼容 Base64 JSON 传输的 ~1.37 倍膨胀）
+  const maxRequestBytes = Math.ceil(config.maxZipBytes * 1.45) + 128 * 1024;
+  if (contentLength > maxRequestBytes) {
     const mb = (config.maxZipBytes / (1024 * 1024)).toFixed(1);
     console.warn(`[upload-worker] 413 contentLength=${contentLength}`);
     return jsonResponse(
@@ -124,24 +139,55 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
     );
   }
 
-  // 3. 解析 multipart/form-data 并校验文件
-  let formData;
-  try {
-    formData = await request.formData();
-  } catch (err) {
-    console.warn('[upload-worker] 400 invalid formData:', err?.message || err);
-    return jsonResponse({ ok: false, error: '请使用 multipart/form-data 上传压缩包' }, 400, corsHeaders);
-  }
+  // 3. 解析请求体（优先支持 JSON Base64 以绕过无服务器平台 multipart 边界兼容问题，同时兼容 multipart/form-data）
+  const contentType = (request.headers.get('Content-Type') || '').toLowerCase();
+  let fileBuffer;
+  let uploadMeta;
 
-  const file = formData.get('file');
-  if (!file || typeof file.arrayBuffer !== 'function') {
-    console.warn('[upload-worker] 400 missing file field');
-    return jsonResponse({ ok: false, error: '缺少压缩包文件字段 file' }, 400, corsHeaders);
-  }
+  if (contentType.includes('application/json')) {
+    let body;
+    try {
+      body = await request.json();
+    } catch (err) {
+      console.warn('[upload-worker] 400 invalid JSON:', err?.message || err);
+      return jsonResponse({ ok: false, error: 'JSON 请求体格式无效' }, 400, corsHeaders);
+    }
 
-  try {
-    const fileBuffer = new Uint8Array(await file.arrayBuffer());
-    const parsed = parseAndValidateUpload(fileBuffer, config, {
+    try {
+      fileBuffer = base64ToUint8(body?.fileBase64);
+    } catch {
+      return jsonResponse({ ok: false, error: 'fileBase64 编码格式无效' }, 400, corsHeaders);
+    }
+    if (fileBuffer.byteLength === 0) {
+      return jsonResponse({ ok: false, error: '缺少有效的文件内容 fileBase64' }, 400, corsHeaders);
+    }
+
+    uploadMeta = {
+      fileName: body?.fileName || '',
+      mimeType: body?.mimeType || '',
+      slug: body?.slug,
+      name: body?.name,
+      desc: body?.desc,
+      tags: parseTagsField(body?.tags),
+      author: body?.author,
+    };
+  } else if (contentType.includes('multipart/form-data')) {
+    let formData;
+    try {
+      formData = await request.formData();
+    } catch (err) {
+      console.warn('[upload-worker] 400 invalid formData:', err?.message || err);
+      return jsonResponse({ ok: false, error: 'multipart/form-data 解析失败' }, 400, corsHeaders);
+    }
+
+    const file = formData.get('file');
+    if (!file || typeof file.arrayBuffer !== 'function') {
+      console.warn('[upload-worker] 400 missing file field');
+      return jsonResponse({ ok: false, error: '缺少压缩包文件字段 file' }, 400, corsHeaders);
+    }
+
+    fileBuffer = new Uint8Array(await file.arrayBuffer());
+    uploadMeta = {
       fileName: file.name || '',
       mimeType: file.type || '',
       slug: formData.get('slug'),
@@ -149,7 +195,17 @@ export async function handleUploadRequest(request, { config, rateLimitStore, cli
       desc: formData.get('desc'),
       tags: parseTagsField(formData.get('tags')),
       author: formData.get('author'),
-    });
+    };
+  } else {
+    return jsonResponse(
+      { ok: false, error: '请使用 application/json 或 multipart/form-data 上传壁纸' },
+      400,
+      corsHeaders
+    );
+  }
+
+  try {
+    const parsed = parseAndValidateUpload(fileBuffer, config, uploadMeta);
 
     console.log(`[upload-worker] validated slug=${parsed.slug} files=${parsed.files.length} bytes=${parsed.totalBytes}`);
     const afterQuota = await consumeRateLimit(store, config);
