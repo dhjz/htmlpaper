@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#07101f" />
+<meta name="description" content="月下烟火是一款无需安装、打开即用的沉浸式动态壁纸，呈现银白满月、绚丽烟花、短拖尾烟花、多簇连环爆炸与湖面倒影，支持烟花频率、亮度、类型和画质调节，以及动画暂停与全屏显示。" />
+<meta name="keywords" content="动态壁纸,网页动态壁纸,烟花壁纸,月亮壁纸,月下烟火,烟花动画,烟花特效,短拖尾烟花,短拖尾效果,大型烟花,多簇烟花,连续爆炸,二次爆炸,三次爆炸,湖面倒影,月光倒影,山峦夜景,沉浸式壁纸,全屏壁纸" />
+<title>月下烟火</title>
+<style>
+  :root { color-scheme: dark; --panel: rgba(8, 16, 31, .68); --line: rgba(220,235,255,.17); --muted: rgba(225,235,250,.66); }
+  * { box-sizing: border-box; }
+  html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#050b17; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
+  #scene { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  .vignette { position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 42%, transparent 32%, rgba(1,5,14,.18) 75%, rgba(1,4,12,.62) 125%); }
+  .topline { position:fixed; top:clamp(20px,4vh,42px); left:clamp(22px,4vw,58px); pointer-events:none; text-shadow:0 2px 18px rgba(0,0,0,.45); }
+  .eyebrow { font-size:10px; letter-spacing:.34em; text-transform:uppercase; color:rgba(224,236,255,.58); }
+  .brand { margin-top:8px; font-family:Georgia,"Times New Roman",serif; font-size:clamp(20px,2.2vw,30px); letter-spacing:.12em; font-weight:400; color:rgba(244,248,255,.88); }
+  .brand small { margin-left:10px; font-family:inherit; font-size:.48em; letter-spacing:.2em; color:rgba(220,232,250,.56); vertical-align:middle; }
+  .bottom-note { position:fixed; left:clamp(22px,4vw,58px); bottom:clamp(18px,3vh,32px); color:rgba(221,233,249,.42); font-size:10px; letter-spacing:.22em; pointer-events:none; text-transform:uppercase; }
+  .toolbar { position:fixed; top:clamp(18px,3vh,30px); right:clamp(18px,3vw,36px); display:flex; gap:9px; align-items:center; }
+  button, select, input { font:inherit; }
+  .icon-btn { width:40px; height:40px; display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; background:rgba(7,15,29,.36); color:rgba(239,246,255,.86); cursor:pointer; backdrop-filter:blur(14px); transition:.2s ease; }
+  .icon-btn:hover { background:rgba(32,53,79,.62); border-color:rgba(224,238,255,.35); transform:translateY(-1px); }
+  .icon-btn svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .panel { position:fixed; top:clamp(68px,9vh,92px); right:clamp(18px,3vw,36px); width:min(310px,calc(100vw - 36px)); padding:20px 20px 17px; border:1px solid rgba(215,231,255,.17); border-radius:18px; background:var(--panel); box-shadow:0 18px 60px rgba(0,0,0,.28); backdrop-filter:blur(22px) saturate(125%); color:#edf4ff; transform-origin:top right; transition:opacity .22s ease, transform .22s ease; }
+  .panel.hidden { opacity:0; transform:translateY(-8px) scale(.97); pointer-events:none; }
+  .panel-head { display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
+  .panel-title { font-size:12px; letter-spacing:.2em; color:rgba(239,246,255,.9); }
+  .live { display:flex; gap:6px; align-items:center; font-size:9px; letter-spacing:.16em; color:rgba(178,224,217,.8); }
+  .live::before { content:""; width:5px; height:5px; border-radius:50%; background:#8edac8; box-shadow:0 0 9px #8edac8; }
+  .control { margin:17px 0 19px; }
+  .control-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .control label { font-size:11px; color:rgba(226,237,251,.77); letter-spacing:.04em; }
+  .value { font-size:11px; color:#f4f7ff; font-variant-numeric:tabular-nums; }
+  input[type="range"] { width:100%; height:3px; appearance:none; -webkit-appearance:none; outline:none; border-radius:20px; background:linear-gradient(90deg,rgba(169,203,239,.95),rgba(169,203,239,.95)) no-repeat,rgba(222,235,251,.19); background-size:var(--fill,40%) 100%; cursor:pointer; }
+  input[type="range"]::-webkit-slider-thumb { appearance:none; width:13px; height:13px; border-radius:50%; background:#eff6ff; border:2px solid rgba(94,128,165,.9); box-shadow:0 0 0 4px rgba(213,231,255,.09); }
+  input[type="range"]::-moz-range-thumb { width:10px; height:10px; border-radius:50%; background:#eff6ff; border:2px solid rgba(94,128,165,.9); box-shadow:0 0 0 4px rgba(213,231,255,.09); }
+  .hint { display:flex; justify-content:space-between; margin-top:8px; color:rgba(207,222,241,.42); font-size:9px; letter-spacing:.08em; }
+  select { width:100%; padding:10px 11px; border-radius:9px; border:1px solid rgba(216,231,251,.17); color:#edf4ff; background:rgba(218,231,250,.07); font-size:11px; outline:none; cursor:pointer; }
+  select option { color:#101827; }
+  .panel-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:18px; }
+  .action { border:1px solid rgba(220,235,255,.2); border-radius:10px; padding:10px 8px; color:#edf4ff; background:rgba(211,228,251,.09); font-size:11px; letter-spacing:.06em; cursor:pointer; transition:.2s; }
+  .action.primary { background:rgba(216,232,252,.91); color:#101a2b; border-color:transparent; }
+  .action:hover { filter:brightness(1.12); transform:translateY(-1px); }
+  .foot { margin-top:15px; padding-top:12px; border-top:1px solid rgba(220,235,255,.1); display:flex; justify-content:space-between; color:rgba(204,220,241,.4); font-size:9px; letter-spacing:.08em; }
+  .paused { position:fixed; inset:auto 0 14%; text-align:center; color:rgba(237,245,255,.76); font-family:Georgia,serif; font-size:12px; letter-spacing:.35em; opacity:0; pointer-events:none; transition:opacity .3s; text-shadow:0 2px 18px #000; }
+  .paused.show { opacity:1; }
+  @media (max-width:600px) { .topline { top:18px; } .eyebrow { font-size:8px; } .brand { font-size:20px; } .bottom-note { font-size:8px; } .panel { top:66px; } }
+  @media (prefers-reduced-motion: reduce) { .panel, .paused, .icon-btn { transition:none; } }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="月亮、烟花与湖面倒影的动态夜景"></canvas>
+<div class="vignette"></div>
+<div class="topline"><div class="eyebrow">静夜如诗，烟火如梦</div><div class="brand">月下烟火</div></div>
+<div class="bottom-note">银月 · 湖光 · 烟火长明</div>
+<div class="toolbar">
+  <button class="icon-btn" id="settingsBtn" aria-label="显示设置" title="设置"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3m4 0h9M13 4v6M7 14v6"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  <button class="icon-btn" id="fullscreenBtn" aria-label="全屏" title="全屏"><svg viewBox="0 0 24 24"><path d="M8 4H4v4M16 4h4v4M4 16v4h4M20 16v4h-4"/></svg></button>
+</div>
+<section class="panel" id="panel" aria-label="壁纸设置">
+  <div class="panel-head"><div class="panel-title">场景设置</div><div class="live">正在播放</div></div>
+  <div class="control">
+    <div class="control-top"><label for="frequency">烟花绽放频率</label><span class="value" id="frequencyValue">12 次 / 分钟</span></div>
+    <input id="frequency" type="range" min="1" max="30" value="12" step="1" />
+    <div class="hint"><span>寂静 · 1</span><span>热闹 · 30</span></div>
+  </div>
+  <div class="control">
+    <div class="control-top"><label for="brightness">烟花亮度</label><span class="value" id="brightnessValue">100%</span></div>
+    <input id="brightness" type="range" min="25" max="160" value="100" step="5" />
+    <div class="hint"><span>柔和 · 25%</span><span>璀璨 · 160%</span></div>
+  </div>
+  <div class="control">
+    <div class="control-top"><label for="fireworkType">烟花类型</label></div>
+    <select id="fireworkType">
+      <option value="auto" selected>自动混合 · 大小、形状随机变化</option>
+      <option value="grand">大型多簇 · 二次 / 三次连爆</option>
+      <option value="chrysanthemum">大型菊花 · 密集满天星</option>
+      <option value="peony">牡丹球 · 圆润饱满</option>
+      <option value="willow">金色垂柳 · 短尾下坠</option>
+      <option value="palm">棕榈树 · 粗壮放射枝条</option>
+      <option value="ring">环形烟花 · 双层圆环</option>
+      <option value="crackle">爆裂型 · 星点连续噼啪</option>
+    </select>
+  </div>
+  <div class="control" style="margin-bottom:0">
+    <div class="control-top"><label for="quality">渲染画质</label></div>
+    <select id="quality">
+      <option value="auto" selected>自动 · 根据设备性能调整</option>
+      <option value="high">高清 · 更多粒子与细节</option>
+      <option value="smooth">流畅 · 降低粒子数量</option>
+    </select>
+  </div>
+  <div class="panel-actions">
+    <button class="action primary" id="pauseBtn">Ⅱ　暂停动画</button>
+    <button class="action" id="burstBtn">✦　巨型多簇连爆</button>
+  </div>
+  <div class="foot"><span>最多同时2枚烟花</span><span>空格键 暂停 / 继续</span></div>
+</section>
+<div class="paused" id="pausedLabel">动画已暂停</div>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+  const $ = id => document.getElementById(id);
+  const frequency = $('frequency'), brightness = $('brightness'), quality = $('quality'), fireworkType = $('fireworkType');
+  const frequencyValue = $('frequencyValue'), brightnessValue = $('brightnessValue');
+  const panel = $('panel'), pauseBtn = $('pauseBtn'), pausedLabel = $('pausedLabel');
+  const TAU = Math.PI * 2;
+  let W = 0, H = 0, DPR = 1, horizon = 0, last = 0, elapsed = 0, paused = false;
+  let nextLaunch = 0, rockets = [], particles = [], events = [], stars = [], clouds = [], fireworkCount = 0;
+  let qualityMode = quality.value, particleLimit = 1250, frameInterval = 1000/45;
+  // A firework includes its rocket, burst particles and scheduled secondary bursts.
+  // Keeping the whole sequence in one group makes the two-firework limit reliable.
+  const fireworkGroups = new Map();
+  const activeBurstStates = new Map();
+  let activeBurstCount = 0, nextBurstId = 1;
+  let nextGroupId = 1;
+  function beginBurst(groupId) {
+    const id = nextBurstId++;
+    activeBurstStates.set(id, { groupId, particles: 0 });
+    activeBurstCount++;
+    return id;
+  }
+  function cleanupBurst(id) {
+    const burst = activeBurstStates.get(id);
+    if (burst && burst.particles <= 0) {
+      activeBurstStates.delete(id);
+      activeBurstCount = Math.max(0, activeBurstCount - 1);
+    }
+  }
+  function createFireworkGroup() {
+    if (fireworkGroups.size >= 2) return null;
+    const id = nextGroupId++;
+    fireworkGroups.set(id, { rockets: 0, particles: 0, events: 0 });
+    return id;
+  }
+  function cleanupFireworkGroup(id) {
+    const group = fireworkGroups.get(id);
+    if (group && group.rockets <= 0 && group.particles <= 0 && group.events <= 0) fireworkGroups.delete(id);
+  }
+  function scheduleEvent(event) {
+    const group = fireworkGroups.get(event.groupId);
+    if (!group || events.length >= 32) return false;
+    group.events++;
+    events.push(event);
+    return true;
+  }
+  const lowPowerDevice = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+  const rand = (a,b) => a + Math.random() * (b-a);
+  const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
+  const palettes = [
+    ['#fff4c9','#ffd36e','#ff9f61'], ['#f2fbff','#9bdcff','#5e9bff'],
+    ['#fff2ed','#ff9eb6','#e56dce'], ['#f9f4ff','#c4a8ff','#8c91ff'],
+    ['#e9fff5','#83e8c4','#6ac8e9'], ['#fff7df','#f9e7a0','#f3a7db']
+  ];
+
+  function resize() {
+    W = innerWidth; H = innerHeight;
+    // Keep automatic mode conservative on high-DPI displays. Explicit high mode
+    // raises detail, while smooth mode prioritizes stable frame pacing.
+    const cap = qualityMode === 'high' ? 1.55 : qualityMode === 'smooth' ? 1 : (lowPowerDevice ? 1 : 1.28);
+    particleLimit = qualityMode === 'high' ? 1150 : qualityMode === 'smooth' ? 430 : (lowPowerDevice ? 520 : 760);
+    frameInterval = qualityMode === 'high' ? 1000/48 : qualityMode === 'smooth' ? 1000/30 : (lowPowerDevice ? 1000/30 : 1000/40);
+    DPR = Math.min(devicePixelRatio || 1, cap);
+    canvas.width = Math.max(1, Math.floor(W * DPR));
+    canvas.height = Math.max(1, Math.floor(H * DPR));
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    horizon = H * (W/H > 1.7 ? .715 : .685);
+    makeStars(); makeClouds();
+  }
+  function makeStars() {
+    const count = Math.floor(clamp(W*H/4600, 100, 320));
+    stars = Array.from({length:count}, () => ({x:Math.random()*W,y:Math.random()*horizon*.88,r:rand(.35,1.25),a:rand(.18,.78),p:rand(0,TAU),s:rand(.5,1.8)}));
+  }
+  function makeClouds() {
+    clouds = Array.from({length:5}, (_,i) => ({x:rand(-W*.2,W),y:rand(H*.12,H*.48),w:rand(W*.13,W*.3),h:rand(10,28),a:rand(.025,.07),speed:rand(1.5,5)*(i%2?1:-1)}));
+  }
+  const styleNames = ['peony','chrysanthemum','willow','palm','ring','crackle'];
+  function chooseLaunchSpec() {
+    const chosen = fireworkType.value;
+    if (chosen !== 'auto') {
+      const power = chosen === 'grand' ? rand(1.48,1.9) : chosen === 'peony' ? rand(.78,1.12) : rand(.98,1.38);
+      return { type:chosen, power };
+    }
+    const roll = Math.random();
+    if (roll < .16) return { type:'grand', power:rand(1.42,1.82) };
+    if (roll < .36) return { type:'peony', power:rand(.62,.88) };
+    if (roll < .66) return { type:'chrysanthemum', power:rand(.96,1.26) };
+    if (roll < .80) return { type:'ring', power:rand(.9,1.2) };
+    if (roll < .91) return { type:'palm', power:rand(1.02,1.34) };
+    return { type:'willow', power:rand(1.05,1.38) };
+  }
+  // Every shell, including a secondary or tertiary cluster, must travel upward
+  // from the launch line before it can burst. Child shells reuse their parent group.
+  function launchInGroup(x, targetY, colorSet, spec, groupId) {
+    const group = fireworkGroups.get(groupId);
+    if (!group || rockets.length >= 2) return false;
+    const palette = colorSet || palettes[Math.floor(Math.random()*palettes.length)];
+    const picked = spec || chooseLaunchSpec();
+    const y = horizon + rand(12,55);
+    rockets.push({x:clamp(x,W*.04,W*.96), y, vx:rand(-12,12), vy:-rand(H*.43,H*.58), targetY,
+      palette, type:picked.type, power:picked.power, age:0, brightness:Number(brightness.value)/100, groupId});
+    group.rockets++;
+    return true;
+  }
+  function launch(x = rand(W*.10,W*.90), targetY = rand(H*.12,H*.43), colorSet = null, spec = null) {
+    if (fireworkGroups.size >= 2 || rockets.length >= 2) return false;
+    const groupId = createFireworkGroup();
+    if (groupId == null) return false;
+    const launched = launchInGroup(x,targetY,colorSet,spec,groupId);
+    cleanupFireworkGroup(groupId);
+    return launched;
+  }
+  function addParticle(x,y,vx,vy,options={}) {
+    if (particles.length >= particleLimit) return;
+    const life = options.life ?? rand(1.45,2.25);
+    const groupId = options.groupId ?? null;
+    const group = groupId == null ? null : fireworkGroups.get(groupId);
+    if (groupId != null && !group) return;
+    // Only a small fraction of willow/palm sparks get a tiny streak; no trail arrays,
+    // per-particle gradients or glow shadows are needed.
+    const hasShortTrail = options.longTrail === true && Math.random() < (options.trailChance ?? .13);
+    particles.push({x,y,px:x,py:y,vx,vy,life,max:life,size:options.size ?? rand(.9,2.0),
+      color:options.color ?? '#fff1c9',alpha:options.alpha ?? rand(.78,1),twinkle:options.twinkle ?? Math.random()<.25,
+      gravity:options.gravity ?? 42,drag:options.drag ?? .986,brightness:Number(brightness.value)/100,
+      longTrail:hasShortTrail,
+      trailLength:hasShortTrail ? Math.min(18, options.tailLength ?? 16) : 0,
+      tailWidth:options.tailWidth ?? 1.15, groupId, burstId:options.burstId ?? null});
+    if (group) group.particles++;
+    const burst = options.burstId == null ? null : activeBurstStates.get(options.burstId);
+    if (burst) burst.particles++;
+  }
+  function emitBurst(x,y,palette,power,type,groupId,burstId) {
+    const mode = qualityMode === 'high' ? 1.25 : qualityMode === 'smooth' ? .72 : 1;
+    const scale = clamp(power * clamp(Math.min(W,H)/900,.85,1.6), .22, 3.0);
+    const colors = type === 'willow' ? ['#fff1b3','#ffd36a','#eaa84e'] : palette;
+    const addRadial = (count, minSpeed, maxSpeed, opts={}) => {
+      const offset = rand(0,TAU);
+      for(let i=0;i<count;i++) {
+        const a = offset + (opts.even ? i/count*TAU : rand(0,TAU));
+        const speed = rand(minSpeed,maxSpeed)*scale;
+        const spread = opts.spread ?? .035;
+        const angle = a + (opts.even ? rand(-spread,spread) : 0);
+        addParticle(x,y,Math.cos(angle)*speed/60,Math.sin(angle)*speed/60,{
+          life:opts.life ? rand(opts.life[0],opts.life[1]) : rand(1.55,2.3),
+          size:opts.size ? rand(opts.size[0],opts.size[1]) : rand(.9,2.0),
+          color:colors[Math.floor(Math.random()*colors.length)],gravity:opts.gravity ?? 42,drag:opts.drag ?? .986,
+          twinkle:opts.twinkle ?? Math.random()<.25,alpha:opts.alpha ?? rand(.78,1),
+          longTrail:opts.longTrail === true,tailLength:opts.tailLength ?? 0,tailWidth:opts.tailWidth ?? 1.15,groupId,burstId
+        });
+      }
+    };
+
+    if(type === 'ring') {
+      // Two clean concentric rings with a fine sparkling halo.
+      addRadial(Math.floor(78*mode),255,285,{even:true,spread:.025,life:[1.55,2.05],size:[1.2,2.4],gravity:22,drag:.99});
+      addRadial(Math.floor(52*mode),165,185,{even:true,spread:.035,life:[1.35,1.85],size:[.9,1.7],gravity:28,drag:.989});
+      addRadial(Math.floor(24*mode),300,365,{life:[1.0,1.55],size:[.65,1.2],gravity:35,drag:.984,alpha:.78});
+    } else if(type === 'palm') {
+      // Thick, separated spokes read like a palm tree rather than a tiny round pop.
+      const arms = Math.floor(rand(9,12));
+      for(let a=0;a<arms;a++) {
+        const angle = a/arms*TAU + rand(-.045,.045);
+        const count = Math.floor(rand(8,12)*mode);
+        for(let j=0;j<count;j++) {
+          const speed = rand(190,360)*scale;
+          const bend = (j/count-.5)*.055;
+          addParticle(x,y,Math.cos(angle+bend)*speed/60,Math.sin(angle+bend)*speed/60,{
+            life:rand(1.8,2.8),size:rand(1.2,2.35),color:colors[j%colors.length],gravity:rand(52,76),drag:.991,twinkle:j%4===0,longTrail:true,tailLength:14,tailWidth:rand(1.0,1.25),trailChance:.12,groupId,burstId
+          });
+        }
+      }
+      addRadial(Math.floor(32*mode),100,175,{life:[1.1,1.65],size:[.7,1.2],gravity:48,drag:.984});
+    } else if(type === 'willow') {
+      addRadial(Math.floor(138*mode),190,390,{life:[3.4,4.8],size:[1.35,2.7],gravity:145,drag:.995,twinkle:true,longTrail:true,tailLength:17,tailWidth:1.2,trailChance:.14,groupId,burstId});
+      addRadial(Math.floor(48*mode),95,185,{life:[2.8,4.0],size:[.95,1.7],gravity:118,drag:.994,alpha:.9,longTrail:true,tailLength:16,tailWidth:1.1,trailChance:.12,groupId,burstId});
+    } else if(type === 'chrysanthemum') {
+      // Dense outer shell plus a second inner shell creates a large, full sphere.
+      addRadial(Math.floor(132*mode),220,385,{life:[1.65,2.5],size:[1.25,2.65],gravity:45,drag:.989});
+      addRadial(Math.floor(66*mode),125,220,{life:[1.45,2.05],size:[.8,1.65],gravity:40,drag:.989,alpha:.88});
+      addRadial(Math.floor(34*mode),350,420,{life:[1.1,1.65],size:[.65,1.25],gravity:45,drag:.987,alpha:.82});
+    } else if(type === 'crackle') {
+      addRadial(Math.floor(105*mode),180,330,{life:[1.25,1.95],size:[.9,1.8],gravity:48,drag:.984});
+      // Fine crackling sparks stay part of the parent burst; they do not create
+      // unexplained mid-air shells that appear without a launch trail.
+      addRadial(Math.floor(26*mode),75,165,{life:[.35,.72],size:[.65,1.15],gravity:68,drag:.972,twinkle:true,alpha:.92});
+    } else {
+      // Classic peony: round, smooth, and deliberately less dense for size contrast.
+      addRadial(Math.floor(88*mode),145,310,{life:[1.35,2.05],size:[.95,2.0],gravity:42,drag:.989});
+      addRadial(Math.floor(26*mode),285,355,{life:[1.0,1.5],size:[.65,1.25],gravity:42,drag:.986,alpha:.8});
+    }
+  }
+  function explode(x,y,palette,power=1,type='peony',depth=0,groupId=null) {
+    fireworkCount++;
+    const burstId = beginBurst(groupId);
+    if (type === 'grand') {
+      // One large parent shell with a few staggered secondary clusters.
+      emitBurst(x,y,palette,power,'chrysanthemum',groupId,burstId);
+      emitBurst(x,y,palette,power*.62,'ring',groupId,burstId);
+      const clusters = Math.floor(rand(3,5));
+      const viewScale = clamp(Math.min(W,H)/900,.85,1.35);
+      const spreadX = Math.min(W*.20, 235*power*viewScale), spreadY = Math.min(H*.14, 135*power*viewScale);
+      for(let i=0;i<clusters;i++) {
+        const a=i/clusters*TAU+rand(-.22,.22), r=rand(.48,1);
+        scheduleEvent({time:elapsed+rand(.48,.95)+i*.10,x:clamp(x+Math.cos(a)*spreadX*r,35,W-35),
+          y:clamp(y+Math.sin(a)*spreadY*r,55,horizon-35),palette:palettes[Math.floor(Math.random()*palettes.length)],
+          power:rand(.42,.58)*power*.58,type:styleNames[Math.floor(Math.random()*styleNames.length)],depth:1,groupId});
+      }
+    } else if(type === 'micro') {
+      emitBurst(x,y,palette,power,'peony',groupId,burstId);
+    } else {
+      emitBurst(x,y,palette,power,type,groupId,burstId);
+    }
+    // Only one small tertiary pop per secondary cluster, staggered to avoid a dense wall of sparks.
+    if(depth === 1 && Math.random() < .62) {
+      const a=rand(0,TAU), r=rand(42,72)*power*clamp(Math.min(W,H)/900,.85,1.4);
+      scheduleEvent({time:elapsed+rand(.30,.55),x:clamp(x+Math.cos(a)*r,24,W-24),y:clamp(y+Math.sin(a)*r,45,horizon-22),
+        palette,power:rand(.16,.22),type:Math.random()<.45?'crackle':'peony',depth:2,groupId});
+    }
+    cleanupBurst(burstId);
+  }
+  function update(dt) {
+    elapsed += dt;
+    const rate = Number(frequency.value);
+    const interval = 60 / rate;
+    if (elapsed >= nextLaunch) {
+      const available = Math.max(0, 2 - fireworkGroups.size);
+      if (available > 0) {
+        // A salvo may contain one or two fireworks, never three.
+        const wanted = available >= 2 && Math.random() < .36 ? 2 : 1;
+        const salvoSize = Math.min(wanted, available);
+        const center = rand(W*.18,W*.82);
+        for(let n=0;n<salvoSize;n++) {
+          const spread = (n-(salvoSize-1)/2) * rand(W*.075,W*.12);
+          launch(clamp(center+spread+rand(-24,24),W*.06,W*.94), rand(H*.12,H*.43), null, chooseLaunchSpec());
+        }
+        nextLaunch = elapsed + interval * rand(.72,1.12);
+      } else {
+        // Wait briefly for one complete firework sequence to finish before launching again.
+        nextLaunch = elapsed + .28;
+      }
+    }
+    for(let i=events.length-1;i>=0;i--) {
+      const e=events[i];
+      if(e.time<=elapsed) {
+        // Secondary/tertiary shells also launch from below the horizon. Keep
+        // pending events queued until both the burst and rocket limits allow it.
+        if(activeBurstCount >= 2 || rockets.length >= 2) { e.time = elapsed + .18; continue; }
+        const group=fireworkGroups.get(e.groupId);
+        if(!group) { events.splice(i,1); continue; }
+        if(launchInGroup(e.x,e.y,e.palette,{type:e.type,power:e.power},e.groupId)) {
+          events.splice(i,1);
+          group.events=Math.max(0,group.events-1);
+          cleanupFireworkGroup(e.groupId);
+        } else {
+          e.time = elapsed + .18;
+        }
+      }
+    }
+    for (let i=rockets.length-1;i>=0;i--) {
+      const r=rockets[i]; r.age+=dt;
+      r.x += r.vx*dt; r.y += r.vy*dt; r.vy += 38*dt;
+      if (r.y <= r.targetY || r.vy > -35 || r.age > 3) {
+        const group=fireworkGroups.get(r.groupId);
+        if(group) group.rockets=Math.max(0,group.rockets-1);
+        explode(r.x,r.y,r.palette,r.power,r.type,0,r.groupId);
+        rockets.splice(i,1);
+        cleanupFireworkGroup(r.groupId);
+      }
+    }
+    for(let i=particles.length-1;i>=0;i--) {
+      const p=particles[i]; p.px=p.x; p.py=p.y;
+      p.vx*=Math.pow(p.drag,dt*60); p.vy*=Math.pow(p.drag,dt*60); p.vy+=p.gravity*dt/60;
+      p.x+=p.vx*dt*60; p.y+=p.vy*dt*60; p.life-=dt;
+      if(p.life<=0 || p.y>horizon+65 || p.x < -80 || p.x > W+80) {
+        particles.splice(i,1);
+        if(p.groupId != null) {
+          const group=fireworkGroups.get(p.groupId);
+          if(group) group.particles=Math.max(0,group.particles-1);
+          cleanupFireworkGroup(p.groupId);
+        }
+        if(p.burstId != null) {
+          const burst=activeBurstStates.get(p.burstId);
+          if(burst) burst.particles=Math.max(0,burst.particles-1);
+          cleanupBurst(p.burstId);
+        }
+      }
+    }
+    for(const c of clouds) { c.x += c.speed*dt; if(c.speed>0 && c.x-c.w>W+50)c.x=-c.w-50; if(c.speed<0 && c.x+c.w< -50)c.x=W+50; }
+  }
+  function drawSky() {
+    const sky=ctx.createLinearGradient(0,0,0,horizon+40);
+    sky.addColorStop(0,'#050b19'); sky.addColorStop(.48,'#101d35'); sky.addColorStop(1,'#24364c');
+    ctx.fillStyle=sky; ctx.fillRect(0,0,W,H);
+    // A faint atmospheric glow behind the moon.
+    const mx=W*.72, my=H*.255, mr=Math.min(W,H)*.095;
+    const glow=ctx.createRadialGradient(mx,my,mr*.15,mx,my,mr*3.2);
+    glow.addColorStop(0,'rgba(194,215,244,.20)'); glow.addColorStop(.3,'rgba(147,181,220,.09)'); glow.addColorStop(1,'rgba(93,129,176,0)');
+    ctx.fillStyle=glow; ctx.fillRect(mx-mr*3.2,my-mr*3.2,mr*6.4,mr*6.4);
+    for(const s of stars){ const a=s.a*(.65+.35*Math.sin(elapsed*s.s+s.p)); ctx.globalAlpha=a; ctx.fillStyle='#dceaff'; ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,TAU);ctx.fill(); }
+    ctx.globalAlpha=1;
+    // Slow, translucent high clouds.
+    for(const c of clouds){
+      ctx.save(); ctx.globalAlpha=c.a;
+      const g=ctx.createLinearGradient(c.x,c.y,c.x+c.w,c.y+c.h);
+      g.addColorStop(0,'rgba(175,198,224,0)');g.addColorStop(.5,'rgba(174,194,221,.8)');g.addColorStop(1,'rgba(175,198,224,0)');
+      ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(c.x+c.w/2,c.y,c.w/2,c.h,0,0,TAU);ctx.fill();ctx.restore();
+    }
+    // Moon: cool silver disc with fine craters and a delicate halo.
+    const radius=Math.min(W,H)*.068;
+    ctx.save();
+    ctx.shadowColor='rgba(194,219,255,.42)';ctx.shadowBlur=radius*.8;
+    const mg=ctx.createRadialGradient(mx-radius*.28,my-radius*.35,radius*.05,mx,my,radius);
+    mg.addColorStop(0,'#fffef5');mg.addColorStop(.58,'#e3e9ed');mg.addColorStop(1,'#aab9cb');
+    ctx.fillStyle=mg;ctx.beginPath();ctx.arc(mx,my,radius,0,TAU);ctx.fill();ctx.restore();
+    ctx.save();ctx.beginPath();ctx.arc(mx,my,radius*.985,0,TAU);ctx.clip();
+    const shade=ctx.createLinearGradient(mx-radius,my-radius,mx+radius,my+radius);
+    shade.addColorStop(0,'rgba(255,255,255,.10)');shade.addColorStop(.58,'rgba(89,110,139,.02)');shade.addColorStop(1,'rgba(56,78,108,.24)');ctx.fillStyle=shade;ctx.fillRect(mx-radius,my-radius,radius*2,radius*2);
+    const craters=[[.27,-.25,.105],[.48,.13,.075],[-.2,.38,.12],[-.48,-.05,.06],[.08,-.61,.045],[.55,-.48,.035],[-.56,.48,.045],[.02,.68,.05]];
+    for(const [cx,cy,cr] of craters){const rr=radius*cr;ctx.fillStyle='rgba(92,108,128,.12)';ctx.beginPath();ctx.arc(mx+cx*radius,my+cy*radius,rr,0,TAU);ctx.fill();ctx.strokeStyle='rgba(255,255,255,.2)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(mx+cx*radius-rr*.12,my+cy*radius-rr*.12,rr*.82,.2,2.5);ctx.stroke();}
+    ctx.restore();
+  }
+  function drawMountains() {
+    // Back ridge.
+    drawRidge('#26394f', horizon+3, .23, 0.0018, 0.48);
+    // Mid ridge.
+    drawRidge('#182b40', horizon+12, .34, 0.0028, 1.3);
+    // Dark foreground silhouettes.
+    ctx.fillStyle='#101d2b';ctx.beginPath();ctx.moveTo(0,horizon+10);
+    ctx.lineTo(0,horizon-28);ctx.lineTo(W*.07,horizon-55);ctx.lineTo(W*.13,horizon-24);ctx.lineTo(W*.2,horizon-63);ctx.lineTo(W*.27,horizon-18);ctx.lineTo(W*.34,horizon-42);ctx.lineTo(W*.42,horizon-10);ctx.lineTo(W*.52,horizon-34);ctx.lineTo(W*.6,horizon-8);ctx.lineTo(W*.69,horizon-29);ctx.lineTo(W*.77,horizon-4);ctx.lineTo(W*.84,horizon-42);ctx.lineTo(W*.92,horizon-14);ctx.lineTo(W,horizon-40);ctx.lineTo(W,horizon+30);ctx.closePath();ctx.fill();
+  }
+  function drawRidge(color, base, height, freq, phase) {
+    ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,base);
+    for(let x=0;x<=W+8;x+=8){const y=base-Math.abs(Math.sin(x*freq+phase)*height*1.05+Math.sin(x*freq*.43+phase*2)*height*.55);ctx.lineTo(x,y);}
+    ctx.lineTo(W,H);ctx.closePath();ctx.fill();
+  }
+  function drawWater() {
+    const water=ctx.createLinearGradient(0,horizon,0,H);
+    water.addColorStop(0,'#172b3d');water.addColorStop(.23,'#102438');water.addColorStop(.72,'#091827');water.addColorStop(1,'#050d19');
+    ctx.fillStyle=water;ctx.fillRect(0,horizon,W,H-horizon);
+    // Moonlight path, broken into fine horizontal ripples.
+    const mx=W*.72, moonRadius=Math.min(W,H)*.068;
+    const path=ctx.createLinearGradient(0,horizon,0,H);
+    path.addColorStop(0,'rgba(207,226,248,.34)');path.addColorStop(.25,'rgba(175,204,237,.12)');path.addColorStop(1,'rgba(123,163,204,0)');
+    for(let i=0;i<95;i++){
+      const t=i/95, y=horizon+18+t*(H-horizon-18), spread=8+t*W*.12;
+      const wobble=Math.sin(i*.63+elapsed*.65)*spread*.12;
+      const width=(.04+Math.sin(i*1.7)*.02+Math.sin(i*.83)*.006)*spread*2+10;
+      ctx.globalAlpha=(1-t)*(.22+Math.sin(i*.36+elapsed)*.08);
+      ctx.strokeStyle=path;ctx.lineWidth=rand(.5,1.8);ctx.beginPath();ctx.moveTo(mx-spread+wobble,y);ctx.lineTo(mx+spread+wobble,y);ctx.stroke();
+      if(i%2===0){ctx.globalAlpha*=.55;ctx.strokeStyle='rgba(223,235,250,.5)';ctx.beginPath();ctx.moveTo(mx+rand(-spread,spread),y);ctx.lineTo(mx+rand(-spread,spread)+width*.2,y);ctx.stroke();}
+    }
+    ctx.globalAlpha=1;
+    // A subtle horizon mist.
+    const mist=ctx.createLinearGradient(0,horizon-5,0,horizon+48);mist.addColorStop(0,'rgba(160,189,219,.13)');mist.addColorStop(1,'rgba(160,189,219,0)');ctx.fillStyle=mist;ctx.fillRect(0,horizon-5,W,55);
+  }
+  function drawFireworks() {
+    // A tiny rocket streak, kept deliberately short and drawn without blur.
+    for(const r of rockets){
+      const speed=Math.hypot(r.vx,r.vy);
+      if(speed>.01){
+        const len=Math.min(16,Math.max(6,speed*.30));
+        const tx=r.x-r.vx/speed*len, ty=r.y-r.vy/speed*len;
+        ctx.globalAlpha=.34*r.brightness;ctx.strokeStyle=r.palette[1];ctx.lineWidth=1.0;ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(tx,ty);ctx.lineTo(r.x,r.y);ctx.stroke();
+      }
+      ctx.globalAlpha=.9*r.brightness;ctx.fillStyle='#fff7df';ctx.beginPath();ctx.arc(r.x,r.y,1.8,0,TAU);ctx.fill();
+    }
+    // Particle reflections are rendered first, with horizontal water distortion.
+    for(let i=0;i<particles.length;i+=8){const p=particles[i];if(p.y>=horizon)continue;const depth=(horizon-p.y);const ry=horizon+depth*.82; if(ry>H)continue;
+      const fade=clamp(1-(ry-horizon)/(H-horizon),0,1)*.20*p.alpha*p.brightness;
+      const ripple=Math.sin(ry*.065+elapsed*1.8+p.x*.018)*3.5 + Math.sin(ry*.13-elapsed*.9)*1.8;
+      ctx.globalAlpha=fade;ctx.strokeStyle=p.color;ctx.lineWidth=Math.max(.45,p.size*.58);
+      ctx.beginPath();ctx.moveTo(p.x+ripple,ry);ctx.lineTo(p.x+ripple+Math.sin(i+elapsed)*1.8,ry+5);ctx.stroke();
+    }
+    // Very short 6–18px streaks are limited to a small minority of willow/palm sparks.
+    // A single plain stroke replaces per-particle trail arrays, gradients and glow shadows.
+    for(const p of particles){
+      if(p.y>=horizon) continue;
+      const life=clamp(p.life/(p.max||2),0,1);
+      const fade=Math.min(1,p.life/.48)*Math.min(1,life*2.2);
+      const tw=p.twinkle?(0.72+0.28*Math.sin(elapsed*15+p.x*.1+p.y*.08)):1;
+      const strength=clamp(p.alpha*fade*tw*p.brightness,0,1.1);
+      if(p.longTrail){
+        const speed=Math.hypot(p.vx,p.vy);
+        if(speed>.55){
+          const len=Math.min(p.trailLength,Math.max(4,speed*2.2));
+          const sx=p.x-p.vx/speed*len, sy=p.y-p.vy/speed*len;
+          ctx.globalAlpha=strength*.28;
+          ctx.strokeStyle=p.color;
+          ctx.lineWidth=clamp(p.size*(p.tailWidth||1.1)*.48,.65,1.05);
+          ctx.lineCap='round';
+          ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(p.x,p.y);ctx.stroke();
+        }
+      }
+      ctx.globalAlpha=strength;
+      ctx.fillStyle=p.color;
+      ctx.beginPath();ctx.arc(p.x,p.y,Math.max(.7,p.size*(p.longTrail ? .9 : 1)),0,TAU);ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  }
+  function render() {
+    drawSky(); drawMountains(); drawWater(); drawFireworks();
+    // A fine darkening at the lower edge makes the scene feel like a wallpaper, not a game.
+    const edge=ctx.createLinearGradient(0,H*.78,0,H);edge.addColorStop(0,'rgba(1,5,12,0)');edge.addColorStop(1,'rgba(1,5,12,.32)');ctx.fillStyle=edge;ctx.fillRect(0,H*.78,W,H*.22);
+  }
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if(!last)last=now;
+    if(now-last < frameInterval) return;
+    const dt=Math.min((now-last)/1000,.05);last=now;
+    if(!paused){update(dt);render();}
+  }
+  function setRangeFill(el){const v=(Number(el.value)-Number(el.min))/(Number(el.max)-Number(el.min))*100;el.style.setProperty('--fill',v+'%');}
+  frequency.addEventListener('input',()=>{frequencyValue.textContent=frequency.value+' 次 / 分钟';setRangeFill(frequency);});
+  brightness.addEventListener('input',()=>{brightnessValue.textContent=brightness.value+'%';setRangeFill(brightness);});
+  quality.addEventListener('change',()=>{qualityMode=quality.value;resize();});
+  function togglePause(){paused=!paused;pauseBtn.textContent=paused?'▶　继续播放':'Ⅱ　暂停动画';pausedLabel.classList.toggle('show',paused);}
+  pauseBtn.addEventListener('click',togglePause);
+  $('burstBtn').addEventListener('click',()=>{
+    // The manual grand-firework control follows the same real launch path.
+    launch(rand(W*.24,W*.76),rand(H*.16,H*.40),palettes[Math.floor(Math.random()*palettes.length)],
+      {type:'grand',power:rand(1.35,1.65)});
+  });
+  $('settingsBtn').addEventListener('click',()=>panel.classList.toggle('hidden'));
+  $('fullscreenBtn').addEventListener('click',async()=>{try{if(!document.fullscreenElement)await document.documentElement.requestFullscreen();else await document.exitFullscreen();}catch(e){}});
+  document.addEventListener('keydown',e=>{if(e.code==='Space' && !['INPUT','SELECT','BUTTON'].includes(document.activeElement.tagName)){e.preventDefault();togglePause();}if(e.key.toLowerCase()==='h')panel.classList.toggle('hidden');if(e.key.toLowerCase()==='f')$('fullscreenBtn').click();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)last=performance.now();});
+  setRangeFill(frequency);setRangeFill(brightness);resize();
+  // Initial shells also rise from the launch line; no opening burst is spawned in mid-air.
+  setTimeout(()=>{if(!paused)launch(W*.34,H*.29,palettes[1],{type:'grand',power:1.30});},450);
+  setTimeout(()=>{if(!paused)launch(W*.82,H*.36,palettes[0],{type:'ring',power:.82});},1850);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
