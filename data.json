@@ -1,6 +1,6 @@
 {
-  "count": 10,
-  "updatedAt": "2026-12-15T06:34:05.447Z",
+  "count": 11,
+  "updatedAt": "2026-12-17T12:40:15.055Z",
   "tags": [
     "星空宇宙",
     "极简深邃",
@@ -169,6 +169,23 @@
       ],
       "fileCount": 1,
       "totalSize": 35505
+    },
+    {
+      "name": "月夜 · 焰火",
+      "path": "moonlit-fireworks",
+      "desc": "月圆之夜 · 湖面烟花动态壁纸：大尺寸烟花、二次爆炸、辉光与湖面倒影，完整呈现升空、绽放与坠落。",
+      "tags": [
+        "烟花动画",
+        "烟花壁纸",
+        "月亮壁纸",
+        "月下烟火"
+      ],
+      "author": "Community",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 59376
     }
   ]
 }
