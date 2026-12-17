@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FullPaper</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="pond"></canvas>
+  <div id="tint"></div>
+
+  <div id="hint" class="hint">单击水面投喂 · 光标靠近时锦鲤会散开 · 右键可以打开菜单</div>
+  <div id="tip" class="tip hidden"></div>
+  <div id="toast" class="toast hidden"></div>
+  <div id="menu" class="menu hidden"></div>
+
+  <aside class="journal" id="journal">
+    <div class="j-top">
+      <div class="j-place" id="place-label">正在看向水面</div>
+      <div class="j-usage hidden" id="usage"></div>
+    </div>
+    <div class="j-days" id="days"></div>
+    <div class="j-sun" id="sun">
+      <time class="j-clock" id="clock">--:--:--</time>
+      <span class="j-sun-times hidden" id="sun-times"></span>
+    </div>
+    <div class="j-others hidden" id="days-others"></div>
+  </aside>
+
+  <div id="overlay-city" class="overlay hidden">
+    <div class="panel panel-city" role="dialog" aria-labelledby="city-title">
+      <button class="x" type="button" data-close="overlay-city" aria-label="关闭">×</button>
+      <h2 id="city-title">你所在的城市</h2>
+      <p class="sub">选择城市，看看今天与未来两天的天气。想固定下来就写进 data.js。</p>
+      <label class="field-label" for="city-input">城市名称</label>
+      <div class="search-row">
+        <input id="city-input" type="text" maxlength="20" placeholder="输入中文或拼音，如：杭州" />
+        <button id="city-search" type="button">搜索</button>
+      </div>
+      <div id="city-results" class="results"></div>
+      <div class="chips" id="city-chips"></div>
+      <label class="radio">
+        <input id="use-geo" type="radio" name="place-mode" />
+        <span>使用当前位置</span>
+      </label>
+      <p class="fine">定位只用于向 Open-Meteo 查询当地天气，精度大约 10 公里。
+        这里选的城市记在这台电脑上；data.js 里填了城市就以它为谁。</p>
+    </div>
+  </div>
+
+  <div id="overlay-rank" class="overlay hidden">
+    <div class="panel panel-rank" role="dialog" aria-labelledby="rank-title">
+      <button class="x" type="button" data-close="overlay-rank" aria-label="关闭">×</button>
+      <div class="eyebrow">POND JOURNAL · TOP 10</div>
+      <h2 id="rank-title">今天，谁吃得最香？</h2>
+      <p class="sub">按这次打开后吃到的鱼粮排序，实时更新。重新打开软件会重新计数，吃得一样多时按编号排序。</p>
+      <div class="rank-head"><span>锦鲤</span><span>吃到鱼粮</span></div>
+      <ol id="rank-list" class="rank-list"></ol>
+      <div id="rank-foot" class="rank-foot"></div>
+    </div>
+  </div>
+
+  <div id="overlay-koi" class="overlay hidden">
+    <div class="panel panel-koi" role="dialog" aria-labelledby="koi-title">
+      <button class="x" type="button" data-close="overlay-koi" aria-label="关闭">×</button>
+      <div class="eyebrow">MY KOI</div>
+      <h2 id="koi-title">画一条自己的锦鲤</h2>
+      <p class="sub">在鱼身上画颜色和花纹。放入水中后，它会和其他锦鲤一起游动、避让和吃食。</p>
+      <div class="stage">
+        <canvas id="koi-view" width="640" height="280"></canvas>
+      </div>
+      <div class="sliders">
+        <label><span id="size-label">鱼的大小 100%</span><input id="body-scale" type="range" min="40" max="220" value="100" /></label>
+        <label>斑点大小 <input id="brush-size" type="range" min="6" max="36" value="16" /></label>
+      </div>
+      <div class="tool-row">
+        <div class="swatches" id="swatches"></div>
+        <div class="tools">
+          <button type="button" data-tool="brush" class="on">笔刷</button>
+          <button type="button" data-tool="eraser">橡皮</button>
+          <button type="button" id="btn-flip">翻转</button>
+          <button type="button" id="btn-clear">清空</button>
+        </div>
+      </div>
+      <label class="field-label" for="koi-name">给锦鲤起个名字</label>
+      <div class="search-row">
+        <input id="koi-name" type="text" maxlength="14" placeholder="例如：小满、青团" />
+        <button id="btn-random-name" type="button">随机起名</button>
+      </div>
+      <p class="fine">最多 14 个字。留空时会自动取一个名字。只画在鱼身上的颜色会被带走。</p>
+      <div class="koi-submit">
+        <button id="btn-release" type="button">放入鱼池</button>
+      </div>
+      <div class="gallery-block">
+        <div class="gallery-title">我自定义的锦鲤</div>
+        <p class="fine">删除后会同时从鱼池里游走。</p>
+        <div id="gallery" class="gallery"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="sun.js"></script>
+  <script src="bridge.js"></script>
+  <script src="pond.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
