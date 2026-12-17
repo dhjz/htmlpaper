@@ -1,6 +1,6 @@
 {
-  "count": 14,
-  "updatedAt": "2026-12-17T12:44:27.134Z",
+  "count": 15,
+  "updatedAt": "2026-12-17T12:48:32.264Z",
   "tags": [
     "星空宇宙",
     "极简深邃",
@@ -14,7 +14,8 @@
     "烟花壁纸",
     "月亮壁纸",
     "月下烟火",
-    "烟花动画"
+    "烟花动画",
+    "池塘壁纸"
   ],
   "list": [
     {
@@ -230,6 +231,34 @@
       ],
       "fileCount": 1,
       "totalSize": 59376
+    },
+    {
+      "name": "荷塘游鱼",
+      "path": "pond",
+      "desc": "荷塘游鱼",
+      "tags": [
+        "池塘壁纸"
+      ],
+      "author": "Community",
+      "files": [
+        "index.html",
+        "bed.jpg",
+        "data.js",
+        "frog-leap.png",
+        "frog-sit.png",
+        "pond.js",
+        "style.css",
+        "sun.js",
+        "turtle-box.png",
+        "turtle-mutica.png",
+        "turtle-reeves.png",
+        "turtle-softshell.png",
+        "turtle-spotted.png",
+        "turtle.png",
+        "ui.js"
+      ],
+      "fileCount": 15,
+      "totalSize": 627601
     }
   ]
 }
