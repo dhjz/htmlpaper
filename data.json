@@ -1,6 +1,6 @@
 {
-  "count": 12,
-  "updatedAt": "2026-12-17T12:42:23.807Z",
+  "count": 13,
+  "updatedAt": "2026-12-17T12:43:33.375Z",
   "tags": [
     "星空宇宙",
     "极简深邃",
@@ -8,6 +8,7 @@
     "自然微光",
     "极简现代",
     "赛博几何",
+    "海底世界",
     "动态壁纸",
     "网页动态壁纸",
     "烟花壁纸",
@@ -165,6 +166,20 @@
       ],
       "fileCount": 1,
       "totalSize": 57261
+    },
+    {
+      "name": "水母群 · Parametric Medusozoa",
+      "path": "medusozoa",
+      "desc": "动态水母",
+      "tags": [
+        "海底世界"
+      ],
+      "author": "Community",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 50982
     },
     {
       "name": "月下烟火",
