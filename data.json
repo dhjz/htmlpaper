@@ -1,6 +1,6 @@
 {
-  "count": 11,
-  "updatedAt": "2026-12-17T12:40:15.055Z",
+  "count": 12,
+  "updatedAt": "2026-12-17T12:42:23.807Z",
   "tags": [
     "星空宇宙",
     "极简深邃",
@@ -150,6 +150,21 @@
       ],
       "fileCount": 1,
       "totalSize": 2947
+    },
+    {
+      "name": "花朵星空",
+      "path": "flowerstar",
+      "desc": "花朵星空",
+      "tags": [
+        "星空宇宙",
+        "极简现代"
+      ],
+      "author": "Community",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 57261
     },
     {
       "name": "月下烟火",
