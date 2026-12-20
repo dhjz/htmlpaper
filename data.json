@@ -1,6 +1,6 @@
 {
-  "count": 15,
-  "updatedAt": "2026-12-17T12:48:32.264Z",
+  "count": 16,
+  "updatedAt": "2026-12-20T11:42:30.843Z",
   "tags": [
     "星空宇宙",
     "极简深邃",
@@ -214,6 +214,21 @@
       ],
       "fileCount": 1,
       "totalSize": 35505
+    },
+    {
+      "name": "月下蒲公英 · 灵动高清壁纸",
+      "path": "moonlight-dandelion-wallpaper",
+      "desc": "月下蒲公英 · 灵动高清壁纸",
+      "tags": [
+        "动态壁纸",
+        "月亮壁纸"
+      ],
+      "author": "Community",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 38529
     },
     {
       "name": "月夜 · 焰火",
