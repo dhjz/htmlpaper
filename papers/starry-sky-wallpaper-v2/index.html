@@ -1,0 +1,864 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>璀璨星空 · 动态壁纸</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#02050f}
+#wallpaper{position:fixed;inset:0;display:block;width:100%;height:100%;pointer-events:none;user-select:none}
+</style>
+</head>
+<body>
+<canvas id="wallpaper" aria-hidden="true"></canvas>
+<script>
+"use strict";
+
+/* ============================================================================
+   CONFIG 参数配置区（所有核心性能、构图、氛围与光效开关均集中在此）
+   ============================================================================ */
+const CONFIG = {
+  // 1. 架构与性能
+  fps: 60,                  // 帧率上限（0 为不限；日常桌面壁纸建议 30 ~ 60）
+  dprMax: 2,                // 清晰度倍率上限（1 ~ 2；高分屏设 2，低功耗/核显可设 1.5）
+  speed: 1.0,               // 全局动画流速倍率
+  pauseOnHidden: true,      // 页面隐藏或最小化时自动暂停以节省 CPU/GPU
+
+  // 2. 构图与景深比例
+  galaxyScale: 1.0,         // 主体星系缩放（1.0 对应约 85% 画面占比，可按需微调 0.8 ~ 1.2）
+  galaxyOffsetX: 0.01,      // 星系中心水平偏移（相对短边比例）
+  galaxyOffsetY: -0.01,     // 星系中心垂直偏移
+  galaxyTilt: 0.45,         // 星系透视倾角（0.25 ~ 0.70）
+  galaxyRoll: -0.36,        // 星系倾斜方位角（弧度）
+  cameraDrift: 0.75,        // 极轻自动呼吸漂移幅度（0 为完全静止视角）
+
+  // 3. 层次数量与密度
+  farStarCount: 620,        // 远景微尘星点（烘焙进静态背景层，零每帧开销）
+  midStarCount: 220,        // 中景自然闪烁恒星
+  heroStarCount: 18,        // 前景高亮星（带独立柔光星芒）
+  galaxyStarCount: 3200,    // 星系旋臂动态星群（适配大星盘尺寸，细腻饱满）
+  dustMoteCount: 34,        // 前景柔焦漂浮星尘微粒
+  maxMeteors: 3,            // 最大并发流星槽位（各槽独立随机冷却，绝不同步）
+
+  // 4. 光影与氛围强度（深邃通透、克制不刺眼）
+  glowIntensity: 0.84,      // 全局柔光辉光强度
+  nebulaIntensity: 0.86,    // 星云发射层明度
+  coreIntensity: 0.74,      // 星核暖金主光源强度（大比例下保持通透不刺眼）
+  vignetteIntensity: 0.52,  // 四周极轻暗角强度（凝聚视觉）
+
+  // 5. 各项光效独立开关
+  effects: {
+    nebula: true,           // 程序化螺旋星云与尘埃带
+    galaxyStars: true,      // 旋臂差速旋转星群
+    coreFlare: true,        // 星核周期性柔光微涌
+    goldenStream: true,     // 偶发金色航迹星流掠过
+    meteors: true,          // 去同步化随机偶发流星
+    heroSpikes: true,       // 前景亮星柔化十字星芒
+    foregroundDust: true,   // 前景柔焦微粒（出现→漂浮→消散）
+    vignette: true          // 边缘暗角
+  }
+};
+
+/* ============================================================================
+   核心渲染引擎
+   ============================================================================ */
+(() => {
+  const canvas = document.getElementById("wallpaper");
+  const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  const { sin, cos, atan2, sqrt, exp, pow, log, min, max, floor, PI } = Math;
+  const TAU = PI * 2;
+
+  // 确定性伪随机（用于静态星图与程序化星云纹理，保证每次打开画面质感稳定）
+  let seed = 77177;
+  const srand = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+  // 实时随机（用于流星、偶发金轨等去同步化动态事件）
+  const rrand = (a = 0, b = 1) => a + Math.random() * (b - a);
+  const clip = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (t) => { const c = clip(t); return c * c * (3 - 2 * c); };
+  const sNormal = () => srand() + srand() + srand() - 1.5;
+  const rNormal = () => Math.random() + Math.random() + Math.random() - 1.5;
+
+  /* --------------------------------------------------------------------------
+     一、离屏 Canvas 精灵与程序化纹理缓存（避免每帧实时模糊与渐变重算）
+     -------------------------------------------------------------------------- */
+  const glowSprites = new Map();
+  function getGlowSprite(hex) {
+    let spr = glowSprites.get(hex);
+    if (spr) return spr;
+    spr = document.createElement("canvas");
+    spr.width = spr.height = 96;
+    const h = spr.getContext("2d");
+    const g = h.createRadialGradient(48, 48, 0, 48, 48, 48);
+    g.addColorStop(0.00, hex + "ff");
+    g.addColorStop(0.10, hex + "96");
+    g.addColorStop(0.24, hex + "42");
+    g.addColorStop(0.56, hex + "12");
+    g.addColorStop(1.00, hex + "00");
+    h.fillStyle = g;
+    h.fillRect(0, 0, 96, 96);
+    glowSprites.set(hex, spr);
+    return spr;
+  }
+
+  function drawGlow(x, y, r, hex, alpha = 1) {
+    const a = alpha * CONFIG.glowIntensity;
+    if (a <= 0.004 || r <= 0.2) return;
+    ctx.globalAlpha = clip(a, 0, 1);
+    ctx.drawImage(getGlowSprite(hex), x - r, y - r, r * 2, r * 2);
+  }
+
+  // 柔和羽化十字星芒精灵（闭合菱形渐变，无生硬单线条）
+  const spikeSprites = new Map();
+  function getSpikeSprite(hex) {
+    let spr = spikeSprites.get(hex);
+    if (spr) return spr;
+    const sz = 128, c = sz / 2;
+    spr = document.createElement("canvas");
+    spr.width = spr.height = sz;
+    const h = spr.getContext("2d");
+
+    const cg = h.createRadialGradient(c, c, 0, c, c, c * 0.42);
+    cg.addColorStop(0, "#ffffffcc");
+    cg.addColorStop(0.25, hex + "66");
+    cg.addColorStop(1, hex + "00");
+    h.fillStyle = cg;
+    h.fillRect(0, 0, sz, sz);
+
+    const drawRay = (angle, len, thick, alphaHex) => {
+      h.save();
+      h.translate(c, c);
+      h.rotate(angle);
+      const rg = h.createLinearGradient(-len, 0, len, 0);
+      rg.addColorStop(0.00, hex + "00");
+      rg.addColorStop(0.32, hex + "24");
+      rg.addColorStop(0.50, "#ffffff" + alphaHex);
+      rg.addColorStop(0.68, hex + "24");
+      rg.addColorStop(1.00, hex + "00");
+      h.fillStyle = rg;
+      h.beginPath();
+      h.moveTo(-len, 0);
+      h.quadraticCurveTo(0, -thick, len, 0);
+      h.quadraticCurveTo(0, thick, -len, 0);
+      h.closePath();
+      h.fill();
+      h.restore();
+    };
+    drawRay(0, c * 0.94, 2.2, "cc");
+    drawRay(PI / 2, c * 0.78, 1.8, "aa");
+    spikeSprites.set(hex, spr);
+    return spr;
+  }
+
+  // 前景柔焦光斑精灵
+  const bokehSprites = new Map();
+  function getBokehSprite(hex) {
+    let spr = bokehSprites.get(hex);
+    if (spr) return spr;
+    spr = document.createElement("canvas");
+    spr.width = spr.height = 64;
+    const h = spr.getContext("2d");
+    const g = h.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0.00, hex + "55");
+    g.addColorStop(0.45, hex + "38");
+    g.addColorStop(0.75, hex + "14");
+    g.addColorStop(1.00, hex + "00");
+    h.fillStyle = g;
+    h.fillRect(0, 0, 64, 64);
+    bokehSprites.set(hex, spr);
+    return spr;
+  }
+
+  // 高清 960x960 程序化螺旋星云离屏纹理（适配 85%~90% 大屏占比，放大后依然细腻锐利）
+  const GAS_SIZE = 960;
+  const gasCanvas = document.createElement("canvas");
+  gasCanvas.width = gasCanvas.height = GAS_SIZE;
+  (() => {
+    const h = gasCanvas.getContext("2d");
+    const img = h.createImageData(GAS_SIZE, GAS_SIZE);
+    const data = img.data;
+    const noise = new Float32Array(16384);
+    for (let i = 0; i < 16384; i++) noise[i] = srand();
+
+    const sample = (x, y) => {
+      const i = floor(x), j = floor(y), k = i + 128 * j;
+      let u = x - i, v = y - j;
+      u = u * u * (3 - 2 * u);
+      v = v * v * (3 - 2 * v);
+      return mix(
+        mix(noise[k & 16383], noise[(k + 1) & 16383], u),
+        mix(noise[(k + 128) & 16383], noise[(k + 129) & 16383], u),
+        v
+      );
+    };
+
+    const half = GAS_SIZE * 0.5;
+    const invRad = 1 / (half - 6);
+    for (let j = 0; j < GAS_SIZE; j++) {
+      const y = (j - half) * invRad;
+      const y2 = y * y;
+      for (let i = 0; i < GAS_SIZE; i++) {
+        const x = (i - half) * invRad;
+        const r2 = x * x + y2;
+        if (r2 >= 1) continue;
+        const r = sqrt(r2);
+        const a = atan2(y, x) + 3.65 * log(r + 0.095);
+        const v = r * 14, u = a * 2;
+        const p = v * cos(a), q = v * sin(a);
+        const m = sample(p * 0.42, q * 0.42);
+        const f = 0.46 * m
+          + 0.27 * sample(p, q)
+          + 0.145 * sample(p * 2.7, q * 2.7)
+          + 0.08 * sample(p * 8, q * 8)
+          + 0.045 * sample(p * 24, q * 24);
+        const crest = cos(u + 4 * f + 0.28 * sin(v)) + 0.28 * cos(a * 3 + m * 4);
+        const edgeFade = smoothstep((1 - r) * 2.6);
+        const light = clip(0.34 + 0.27 * crest + 0.94 * (f - 0.40)) * edgeFade;
+        const dust = clip((f - 0.27) * 4.0);
+        const hot = clip(1.38 - 1.95 * r + 0.70 * (m - 0.54));
+        const val = light * light * (0.13 + 1.24 * dust) * (0.80 + 0.72 * exp(-r * 4.2));
+        const idx = (i + GAS_SIZE * j) * 4;
+        data[idx]     = clip(val * (48 + 245 * hot), 0, 255);
+        data[idx + 1] = clip(val * (132 + 12 * hot), 0, 255);
+        data[idx + 2] = clip(val * (285 - 215 * hot), 0, 255);
+        data[idx + 3] = 255;
+      }
+    }
+    h.putImageData(img, 0, 0);
+  })();
+
+  /* --------------------------------------------------------------------------
+     二、场景数据初始化（多层次空间感 + 去同步化独立节律）
+     -------------------------------------------------------------------------- */
+  const starPalette = ["#d8ebff", "#eff7ff", "#bcd8ff", "#ffe9c7", "#ffd29b", "#a9d4ff"];
+
+  // 远景微星（静态烘焙到背景离屏层）
+  const farStars = Array.from({ length: CONFIG.farStarCount }, () => ({
+    nx: srand(),
+    ny: srand(),
+    r: 0.35 + pow(srand(), 3.2) * 0.85,
+    a: 0.14 + srand() * 0.36,
+    c: starPalette[floor(srand() * starPalette.length)]
+  }));
+
+  // 中景恒星（各自拥有独立双频闪烁节律，绝不齐刷刷同频）
+  const midStars = Array.from({ length: CONFIG.midStarCount }, () => ({
+    nx: srand(),
+    ny: srand(),
+    r: 0.55 + pow(srand(), 2.4) * 1.10,
+    baseA: 0.28 + srand() * 0.45,
+    f1: 0.45 + srand() * 1.35,
+    f2: 1.1 + srand() * 2.2,
+    p1: srand() * TAU,
+    p2: srand() * TAU,
+    c: starPalette[floor(srand() * starPalette.length)],
+    glow: srand() > 0.78
+  }));
+
+  // 前景亮星（少量点缀在星盘外围与深空四角，带独立呼吸与柔光十字星芒）
+  const heroStars = Array.from({ length: CONFIG.heroStarCount }, () => {
+    let nx, ny, tries = 0;
+    do {
+      nx = 0.04 + srand() * 0.92;
+      ny = 0.05 + srand() * 0.90;
+      tries++;
+    } while (tries < 12 && Math.hypot(nx - 0.5, ny - 0.5) < 0.20);
+    const tint = ["#bfe0ff", "#ffe5b8", "#d6eeff", "#ffd199"][floor(srand() * 4)];
+    return {
+      nx, ny,
+      r: 1.05 + srand() * 0.95,
+      spikeR: 12 + srand() * 15,
+      f1: 0.32 + srand() * 0.65,
+      f2: 0.85 + srand() * 1.15,
+      p1: srand() * TAU,
+      p2: srand() * TAU,
+      rot: (srand() - 0.5) * 0.35,
+      c: tint
+    };
+  });
+
+  // 星系旋臂星群（3D 倾斜盘 + 差速公转 + 独立微闪）
+  const galaxyStars = Array.from({ length: CONFIG.galaxyStarCount }, (_, i) => {
+    const r = 0.03 + 0.965 * pow(srand(), 0.78);
+    const density = srand();
+    const arm = i % 3 === 0 ? TAU / 3 : PI * (i % 2);
+    const a = density < 0.46
+      ? srand() * TAU
+      : arm - 3.65 * log(r + 0.095) + sNormal() * (0.36 + 1.08 * r) + 0.18 * sin(arm + r * 7);
+    const z = sNormal() * (0.34 + 2.15 * r) * (density < 0.14 ? 2.6 : 1);
+    const s = srand();
+    const color = r + 0.45 * srand() > 0.74
+      ? "#8ec2ff"
+      : (srand() < 0.52 ? "#ff9b42" : "#ffe1a6");
+    return {
+      r, a, z, s,
+      phase: srand() * TAU,
+      twinkleSpeed: 1.2 + srand() * 2.4,
+      v: 0.064 + 0.12 * exp(-3.1 * r),
+      color
+    };
+  });
+
+  // 偶发金色星轨（引力弹弓上扬弧线，去同步化自动巡航）
+  const streamKeys = [
+    [10.48, 18.2,  0.085],
+    [11.65, 27.9, -0.12],
+    [12.62, 32.9, -0.51],
+    [13.40, 33.2, -1.02],
+    [14.71, 29.0, -2.10],
+    [15.70, 18.0, -3.07],
+    [16.47,  8.0, -4.32],
+    [17.35,  4.1, -5.57],
+    [18.90,  3.0, -7.48],
+    [20.80,  1.8, -8.65]
+  ];
+  function sampleStreamChannel(t, k) {
+    let i = 0;
+    while (i + 2 < streamKeys.length && t > streamKeys[i + 1][0]) i++;
+    const a = streamKeys[i], b = streamKeys[i + 1];
+    const l = streamKeys[max(0, i - 1)], r = streamKeys[min(streamKeys.length - 1, i + 2)];
+    const dt = b[0] - a[0], f = clip((t - a[0]) / dt), sq = f * f, cu = sq * f;
+    return (2 * cu - 3 * sq + 1) * a[k]
+      + (cu - 2 * sq + f) * dt * (b[k] - l[k]) / (b[0] - l[0])
+      + (-2 * cu + 3 * sq) * b[k]
+      + (cu - sq) * dt * (r[k] - a[k]) / (r[0] - a[0]);
+  }
+  const streamTail = Array.from({ length: 480 }, () => [
+    pow(srand(), 1.55),
+    sNormal(),
+    sNormal(),
+    floor(39 * srand()) / 39,
+    srand()
+  ]);
+
+  // 金色星轨与星核微涌的独立状态机（随机休息间隔 + 平滑过渡）
+  const streamState = {
+    age: 99,
+    nextTrigger: rrand(3.0, 6.5),
+    angleOffset: 0
+  };
+  const corePulse = {
+    age: 99,
+    nextTrigger: rrand(8, 16),
+    strength: 0.65
+  };
+
+  // 去同步化流星池（每个槽位独立随机冷却、角度、弧度与尾迹余烬）
+  const meteors = Array.from({ length: CONFIG.maxMeteors }, (_, idx) => ({
+    active: false,
+    cooldown: rrand(1.8 + idx * 2.8, 5.5 + idx * 4.2),
+    x: 0, y: 0, vx: 0, vy: 0,
+    ax: 0, ay: 0,
+    life: 0, maxLife: 1,
+    len: 120,
+    width: 1.5,
+    color: "#d8eeff",
+    sparks: []
+  }));
+
+  function spawnMeteor(m, w, h) {
+    const fromRight = Math.random() > 0.35;
+    m.x = fromRight ? rrand(w * 0.25, w * 1.05) : rrand(-w * 0.05, w * 0.75);
+    m.y = rrand(-h * 0.06, h * 0.42);
+    const baseAngle = fromRight ? rrand(2.38, 2.78) : rrand(0.36, 0.76);
+    const spd = rrand(380, 680) * (min(w, h) / 900);
+    m.vx = cos(baseAngle) * spd;
+    m.vy = sin(baseAngle) * spd;
+    m.ax = -m.vx * 0.18;
+    m.ay = rrand(18, 42);
+    m.life = 0;
+    m.maxLife = rrand(0.85, 1.55);
+    m.len = rrand(110, 210) * (min(w, h) / 900);
+    m.width = rrand(1.1, 1.9);
+    m.color = ["#d8eeff", "#fff0d6", "#b8dcff", "#ffe3b3"][floor(Math.random() * 4)];
+    m.sparks = [];
+    m.active = true;
+  }
+
+  // 前景柔焦星尘微粒（完整 出现 → 惯性漂浮 → 消散 → 重生 闭环）
+  const dustMotes = Array.from({ length: CONFIG.dustMoteCount }, () => ({
+    x: Math.random(),
+    y: Math.random(),
+    vx: rrand(-0.0045, 0.0045),
+    vy: rrand(-0.0055, 0.0025),
+    phase: rrand(0, TAU),
+    freq: rrand(0.25, 0.65),
+    life: rrand(0, 12),
+    maxLife: rrand(9, 18),
+    size: rrand(4.5, 13.5),
+    alpha: rrand(0.10, 0.26),
+    c: ["#8cbdff", "#ffdba8", "#a8d8ff"][floor(Math.random() * 3)]
+  }));
+
+  /* --------------------------------------------------------------------------
+     三、静态背景与暗角离屏缓存（仅在窗口尺寸变化时重绘）
+     -------------------------------------------------------------------------- */
+  const bgCanvas = document.createElement("canvas");
+  const bgCtx = bgCanvas.getContext("2d", { alpha: false });
+  let viewW = 1, viewH = 1, dpr = 1, baseScale = 1;
+
+  function rebuildBackground() {
+    bgCanvas.width = canvas.width;
+    bgCanvas.height = canvas.height;
+    const g = bgCtx;
+    const w = bgCanvas.width, h = bgCanvas.height;
+
+    const skyGrad = g.createLinearGradient(0, 0, w * 0.35, h);
+    skyGrad.addColorStop(0.00, "#01030a");
+    skyGrad.addColorStop(0.42, "#040918");
+    skyGrad.addColorStop(0.78, "#060d22");
+    skyGrad.addColorStop(1.00, "#020510");
+    g.fillStyle = skyGrad;
+    g.fillRect(0, 0, w, h);
+
+    const softCloud = (cx, cy, rad, stops) => {
+      const rg = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      for (const [p, col] of stops) rg.addColorStop(p, col);
+      g.fillStyle = rg;
+      g.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+    };
+    const m = min(w, h);
+    softCloud(w * 0.51, h * 0.49, m * 0.78, [
+      [0, "rgba(24, 46, 98, 0.30)"],
+      [0.5, "rgba(14, 28, 66, 0.13)"],
+      [1, "rgba(4, 9, 24, 0)"]
+    ]);
+    softCloud(w * 0.18, h * 0.24, m * 0.52, [
+      [0, "rgba(18, 34, 78, 0.20)"],
+      [0.6, "rgba(10, 20, 48, 0.07)"],
+      [1, "rgba(4, 9, 24, 0)"]
+    ]);
+    softCloud(w * 0.82, h * 0.76, m * 0.50, [
+      [0, "rgba(42, 30, 58, 0.15)"],
+      [0.6, "rgba(18, 22, 48, 0.05)"],
+      [1, "rgba(4, 9, 24, 0)"]
+    ]);
+
+    for (const s of farStars) {
+      g.globalAlpha = s.a;
+      g.fillStyle = s.c;
+      g.beginPath();
+      g.arc(s.nx * w, s.ny * h, s.r * dpr, 0, TAU);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+
+    if (CONFIG.effects.vignette && CONFIG.vignetteIntensity > 0) {
+      const vg = g.createRadialGradient(
+        w * 0.5, h * 0.5, m * 0.36,
+        w * 0.5, h * 0.5, max(w, h) * 0.76
+      );
+      vg.addColorStop(0, "rgba(1, 3, 10, 0)");
+      vg.addColorStop(0.68, `rgba(1, 3, 10, ${(0.20 * CONFIG.vignetteIntensity).toFixed(3)})`);
+      vg.addColorStop(1, `rgba(1, 2, 8, ${(0.76 * CONFIG.vignetteIntensity).toFixed(3)})`);
+      g.fillStyle = vg;
+      g.fillRect(0, 0, w, h);
+    }
+  }
+
+  function resize() {
+    dpr = min(CONFIG.dprMax, window.devicePixelRatio || 1);
+    viewW = max(1, window.innerWidth);
+    viewH = max(1, window.innerHeight);
+    canvas.width = max(1, Math.round(viewW * dpr));
+    canvas.height = max(1, Math.round(viewH * dpr));
+
+    // 根据旋转倾角精确计算倾斜星盘的水平/垂直包围投影，使主体稳定占据画面 85%~88%
+    const cR = cos(CONFIG.galaxyRoll), sR = sin(CONFIG.galaxyRoll);
+    const t0 = CONFIG.galaxyTilt;
+    const projW = 420 * sqrt(cR * cR + (t0 * sR) * (t0 * sR));
+    const projH = 420 * sqrt(sR * sR + (t0 * cR) * (t0 * cR));
+    baseScale = min((canvas.width * 0.87) / projW, (canvas.height * 0.88) / projH) * CONFIG.galaxyScale;
+
+    rebuildBackground();
+  }
+
+  /* --------------------------------------------------------------------------
+     四、主循环更新与绘制
+     -------------------------------------------------------------------------- */
+  let simTime = 0;
+  let rafId = 0;
+  let lastFrameMs = 0;
+  let lastDrawMs = 0;
+
+  function update(dt) {
+    const sdt = dt * CONFIG.speed;
+    simTime += sdt;
+
+    if (CONFIG.effects.goldenStream) {
+      streamState.age += sdt;
+      streamState.nextTrigger -= sdt;
+      if (streamState.nextTrigger <= 0 && streamState.age > 9.5) {
+        streamState.age = 0;
+        streamState.angleOffset = rrand(-0.35, 0.35);
+        streamState.nextTrigger = rrand(11, 22);
+      }
+    }
+
+    if (CONFIG.effects.coreFlare) {
+      corePulse.age += sdt;
+      corePulse.nextTrigger -= sdt;
+      if (corePulse.nextTrigger <= 0 && corePulse.age > 6.5) {
+        corePulse.age = 0;
+        corePulse.strength = rrand(0.45, 0.88);
+        corePulse.nextTrigger = rrand(12, 24);
+      }
+    }
+
+    if (CONFIG.effects.meteors) {
+      const w = canvas.width, h = canvas.height;
+      for (const m of meteors) {
+        if (!m.active) {
+          m.cooldown -= sdt;
+          if (m.cooldown <= 0) spawnMeteor(m, w, h);
+          continue;
+        }
+        m.life += sdt;
+        m.vx += m.ax * sdt;
+        m.vy += m.ay * sdt;
+        m.x += m.vx * sdt;
+        m.y += m.vy * sdt;
+
+        if (m.life < m.maxLife * 0.78 && Math.random() < sdt * 16) {
+          m.sparks.push({
+            x: m.x, y: m.y,
+            vx: m.vx * 0.08 + rNormal() * 14,
+            vy: m.vy * 0.08 + rNormal() * 14,
+            life: 0,
+            maxLife: rrand(0.35, 0.75),
+            r: rrand(0.6, 1.4) * dpr
+          });
+        }
+        for (let i = m.sparks.length - 1; i >= 0; i--) {
+          const sp = m.sparks[i];
+          sp.life += sdt;
+          const drag = exp(-sdt * 3.2);
+          sp.vx *= drag;
+          sp.vy *= drag;
+          sp.x += sp.vx * sdt;
+          sp.y += sp.vy * sdt;
+          if (sp.life >= sp.maxLife) m.sparks.splice(i, 1);
+        }
+
+        if (m.life >= m.maxLife && m.sparks.length === 0) {
+          m.active = false;
+          m.cooldown = rrand(3.8, 12.5);
+        }
+      }
+    }
+
+    if (CONFIG.effects.foregroundDust) {
+      for (const d of dustMotes) {
+        d.life += sdt;
+        const driftX = sin(simTime * d.freq + d.phase) * 0.0022;
+        const driftY = cos(simTime * d.freq * 0.8 + d.phase) * 0.0018;
+        d.x += (d.vx + driftX) * sdt;
+        d.y += (d.vy + driftY) * sdt;
+        if (d.life >= d.maxLife || d.x < -0.05 || d.x > 1.05 || d.y < -0.05 || d.y > 1.05) {
+          d.x = Math.random();
+          d.y = Math.random();
+          d.life = 0;
+          d.maxLife = rrand(9, 18);
+          d.phase = rrand(0, TAU);
+        }
+      }
+    }
+  }
+
+  function render() {
+    const w = canvas.width, h = canvas.height;
+    const t = simTime;
+
+    // 1. 离屏静态深空 + 远景微星 + 暗角基底
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.drawImage(bgCanvas, 0, 0);
+
+    const drift = CONFIG.cameraDrift;
+    const camX = (sin(t * 0.075) * 6 + cos(t * 0.043) * 3.5) * drift * dpr;
+    const camY = (cos(t * 0.062) * 4.5 + sin(t * 0.037) * 2.5) * drift * dpr;
+
+    // 2. 中景自然闪烁恒星
+    ctx.globalCompositeOperation = "lighter";
+    for (const s of midStars) {
+      const tw = 0.62 + 0.26 * sin(t * s.f1 + s.p1) + 0.12 * sin(t * s.f2 + s.p2);
+      const sx = s.nx * w + camX * 0.25;
+      const sy = s.ny * h + camY * 0.25;
+      if (s.glow) {
+        drawGlow(sx, sy, (3.0 + s.r * 2.4) * dpr, s.c, s.baseA * tw * 0.48);
+      }
+      ctx.globalAlpha = clip(s.baseA * tw, 0, 1);
+      ctx.fillStyle = s.c;
+      ctx.beginPath();
+      ctx.arc(sx, sy, s.r * dpr, 0, TAU);
+      ctx.fill();
+    }
+
+    // 3. 倾斜螺旋星系主体（占据 85%~90% 画面，高清细腻）
+    const cx = w * 0.5 + min(w, h) * CONFIG.galaxyOffsetX + camX * 0.50;
+    const cy = h * 0.5 + min(w, h) * CONFIG.galaxyOffsetY + camY * 0.50;
+    const tilt = clip(CONFIG.galaxyTilt + sin(t * 0.055) * 0.018 * drift, 0.25, 0.72);
+    const roll = CONFIG.galaxyRoll + cos(t * 0.048) * 0.015 * drift;
+
+    ctx.save();
+    ctx.setTransform(baseScale, 0, 0, baseScale, cx, cy);
+    ctx.rotate(roll);
+    ctx.globalCompositeOperation = "lighter";
+
+    // 3a. 960x960 高清螺旋星云气体盘
+    if (CONFIG.effects.nebula) {
+      ctx.save();
+      ctx.scale(1, tilt);
+      ctx.rotate(-0.072 * t);
+      ctx.globalAlpha = clip(CONFIG.nebulaIntensity, 0, 1);
+      ctx.drawImage(gasCanvas, -210, -210, 420, 420);
+      ctx.restore();
+
+      ctx.save();
+      ctx.scale(1, tilt * 1.04);
+      drawGlow(0, 0, 128, "#ff7828", 0.24 * CONFIG.coreIntensity);
+      drawGlow(0, 0, 70, "#ffc46b", 0.34 * CONFIG.coreIntensity);
+      ctx.restore();
+    }
+
+    // 3b. 旋臂差速星群（微调星点半径以适配大尺寸星盘，保持晶莹细腻）
+    if (CONFIG.effects.galaxyStars) {
+      for (const p of galaxyStars) {
+        const a = p.a + p.v * t;
+        const r = p.r * 204;
+        const bend = (0.16 + 1.05 * p.r) * sin(3 * a + p.r * 9 + t * 0.12);
+        const u = r * cos(a);
+        const v = -r * sin(a) * tilt - (p.z + bend) * 4.35;
+        const alpha = (0.09 + 0.64 * p.s * p.s) * (0.80 + 0.20 * sin(p.twinkleSpeed * t + p.phase));
+        if (p.s > 0.968) {
+          drawGlow(u, v, 2.6 + p.s * 2.4, p.color, alpha * 0.80);
+        }
+        ctx.globalAlpha = clip(alpha, 0, 1);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(u, v, 0.20 + 0.46 * p.s * p.s * p.s, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    // 3c. 星核主光源与偶发柔和脉动
+    const passFlare = CONFIG.effects.goldenStream
+      ? exp(-pow(streamState.age - 3.15, 2) * 3.6) * 0.68
+      : 0;
+    const autoFlare = CONFIG.effects.coreFlare
+      ? exp(-pow(corePulse.age - 2.2, 2) * 0.9) * corePulse.strength * 0.50
+      : 0;
+    const breathe = 0.07 * sin(t * 0.65) + 0.035 * sin(t * 1.42);
+    const totalFlare = clip(passFlare + autoFlare, 0, 1.05);
+
+    if (totalFlare > 0.01) {
+      ctx.save();
+      ctx.scale(1, 0.65);
+      drawGlow(0, 0, 96, "#ff9430", totalFlare * 0.38 * CONFIG.coreIntensity);
+      ctx.restore();
+      ctx.globalAlpha = clip(totalFlare * 0.50 * CONFIG.coreIntensity, 0, 1);
+      const sp = getSpikeSprite("#ffd27a");
+      const sz = 100 + totalFlare * 36;
+      ctx.drawImage(sp, -sz, -sz * 0.78, sz * 2, sz * 1.56);
+    }
+
+    drawGlow(0, 0, 42 + 20 * totalFlare + breathe * 10, "#ff8e38", 0.78 * CONFIG.coreIntensity);
+    drawGlow(0, 0, 18 + breathe * 3.5, "#fff0b5", 0.86 * CONFIG.coreIntensity);
+
+    // 3d. 偶发金色航迹星流
+    if (CONFIG.effects.goldenStream && streamState.age < 10.2) {
+      const age = streamState.age;
+      const envelope = smoothstep(age * 0.85) * smoothstep((9.6 - age) * 0.55);
+      if (envelope > 0.005) {
+        const at = (q) => {
+          const clock = t - q * 2.55;
+          const dt = age - q * 1.68;
+          const phase = 11.65 + 1.85 * dt;
+          const a0 = -0.67 - 0.64 * clock + streamState.angleOffset;
+          const active = clip(dt * 3) * clip((4.95 - dt) * 0.8);
+          const k = active * active * (3 - 2 * active);
+          const a = mix(a0, sampleStreamChannel(phase, 2) - 0.55 - 0.64 * (t - age) + streamState.angleOffset, k);
+          const r = mix(32 + 1.3 * sin(0.76 * clock), sampleStreamChannel(phase, 1), k);
+          const z = 3.5 * exp(-pow((phase - 14.63) / 0.78, 2)) * k + 0.38 * sin(a * 3);
+          return [4.95 * r * cos(a), -4.95 * r * sin(a) * tilt - z * 4.3];
+        };
+
+        const steps = 110;
+        const thread = new Array(steps + 1);
+        for (let i = 0; i <= steps; i++) thread[i] = at(i / steps);
+
+        ctx.lineCap = "round";
+        for (let k = 0; k < 6; k++) {
+          ctx.beginPath();
+          ctx.strokeStyle = k % 2 === 0 ? "#ff9e38" : "#ffd685";
+          ctx.globalAlpha = 0.13 * envelope * CONFIG.glowIntensity;
+          ctx.lineWidth = 0.52;
+          for (let i = 0; i <= steps; i++) {
+            const z = i / steps;
+            const ang = k * TAU / 6 + z * 9.5;
+            const spread = (0.08 + 0.54 * z) * sin(z * PI) * 6.2;
+            const px = thread[i][0] + spread * cos(ang);
+            const py = thread[i][1] + spread * sin(ang);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+
+        for (const [q, dx, dy, j, v] of streamTail) {
+          const pt = thread[floor(q * steps)];
+          const a = j * TAU + q * (6.6 + 2 * sin(j * 35)) + t * (0.58 + 0.16 * j);
+          const spread = (0.08 + 1.48 * pow(q, 0.65)) * 4.6;
+          ctx.globalAlpha = clip(pow(1 - q, 1.32) * (0.30 + 0.60 * v) * envelope, 0, 1);
+          ctx.fillStyle = q < 0.18 ? "#fff2c2" : "#ff9630";
+          ctx.beginPath();
+          ctx.arc(pt[0] + spread * (0.73 * cos(a) + dx), pt[1] + spread * (0.83 * sin(a) + dy), 0.28 + v * 0.65, 0, TAU);
+          ctx.fill();
+        }
+
+        const [hx, hy] = thread[0];
+        drawGlow(hx, hy, 26, "#ff8928", 0.85 * envelope);
+        drawGlow(hx, hy, 11, "#fff2b5", 0.92 * envelope);
+        ctx.globalAlpha = envelope;
+        ctx.fillStyle = "#fffbe6";
+        ctx.beginPath();
+        ctx.arc(hx, hy, 1.4, 0, TAU);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+
+    // 4. 屏幕空间前景层（亮星十字星芒 + 偶发流星 + 柔焦漂浮星尘）
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "lighter";
+
+    for (const hs of heroStars) {
+      const pulse = 0.66 + 0.24 * sin(t * hs.f1 + hs.p1) + 0.10 * cos(t * hs.f2 + hs.p2);
+      const sx = hs.nx * w + camX * 0.85;
+      const sy = hs.ny * h + camY * 0.85;
+
+      if (CONFIG.effects.heroSpikes) {
+        const sr = hs.spikeR * dpr * (0.88 + 0.16 * pulse);
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(hs.rot);
+        ctx.globalAlpha = clip(0.54 * pulse * CONFIG.glowIntensity, 0, 1);
+        ctx.drawImage(getSpikeSprite(hs.c), -sr, -sr, sr * 2, sr * 2);
+        ctx.restore();
+      } else {
+        drawGlow(sx, sy, hs.r * 6 * dpr, hs.c, 0.52 * pulse);
+      }
+
+      ctx.globalAlpha = clip(0.80 * pulse, 0, 1);
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(sx, sy, hs.r * dpr, 0, TAU);
+      ctx.fill();
+    }
+
+    if (CONFIG.effects.meteors) {
+      for (const m of meteors) {
+        if (!m.active) continue;
+        const p = clip(m.life / m.maxLife);
+        if (p < 1) {
+          const env = smoothstep(p * 6.5) * smoothstep((1 - p) * 2.2);
+          const spd = Math.hypot(m.vx, m.vy) || 1;
+          const dx = m.vx / spd, dy = m.vy / spd;
+          const tailLen = m.len * (0.45 + 0.55 * sin(p * PI));
+          const tx = m.x - dx * tailLen;
+          const ty = m.y - dy * tailLen;
+
+          const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+          grad.addColorStop(0.00, "#ffffff");
+          grad.addColorStop(0.14, m.color + "cc");
+          grad.addColorStop(0.55, m.color + "38");
+          grad.addColorStop(1.00, m.color + "00");
+
+          ctx.globalAlpha = clip(0.86 * env * CONFIG.glowIntensity, 0, 1);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = m.width * dpr;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+
+          drawGlow(m.x, m.y, 11 * dpr, m.color, 0.70 * env);
+        }
+
+        for (const sp of m.sparks) {
+          const spEnv = sin(clip(sp.life / sp.maxLife) * PI);
+          ctx.globalAlpha = clip(0.54 * spEnv, 0, 1);
+          ctx.fillStyle = m.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.r, 0, TAU);
+          ctx.fill();
+        }
+      }
+    }
+
+    if (CONFIG.effects.foregroundDust) {
+      for (const d of dustMotes) {
+        const env = sin(clip(d.life / d.maxLife) * PI);
+        const a = d.alpha * env * CONFIG.glowIntensity;
+        if (a <= 0.005) continue;
+        const px = d.x * w + camX * 1.45;
+        const py = d.y * h + camY * 1.45;
+        const r = d.size * dpr;
+        ctx.globalAlpha = clip(a, 0, 1);
+        ctx.drawImage(getBokehSprite(d.c), px - r, py - r, r * 2, r * 2);
+      }
+    }
+
+    ctx.globalAlpha = 1;
+  }
+
+  function loop(now) {
+    rafId = 0;
+    if (CONFIG.pauseOnHidden && document.hidden) return;
+
+    const minInterval = CONFIG.fps > 0 ? 1000 / CONFIG.fps : 0;
+    if (minInterval > 0 && lastDrawMs && now - lastDrawMs < minInterval - 0.5) {
+      rafId = requestAnimationFrame(loop);
+      return;
+    }
+
+    const dt = lastFrameMs ? clip((now - lastFrameMs) * 0.001, 0, 0.05) : 0.016;
+    lastFrameMs = now;
+    lastDrawMs = now;
+
+    update(dt);
+    render();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function syncLoop() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastFrameMs = 0;
+    lastDrawMs = 0;
+    if (!(CONFIG.pauseOnHidden && document.hidden)) {
+      render();
+      rafId = requestAnimationFrame(loop);
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    resize();
+    render();
+  }, { passive: true });
+
+  document.addEventListener("visibilitychange", syncLoop);
+
+  resize();
+  syncLoop();
+})();
+</script>
+</body>
+</html>
