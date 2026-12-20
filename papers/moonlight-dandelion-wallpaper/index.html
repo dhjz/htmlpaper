@@ -1,0 +1,1080 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>月下蒲公英 · 灵动高清壁纸</title>
+  <link rel="icon" href="data:," />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #040d1e;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+  </style>
+</head>
+<body>
+<canvas id="wallpaper"></canvas>
+<script>
+"use strict";
+
+/* ============================================================================
+ *  壁纸核心参数配置区（修改后保存刷新即可生效）
+ * ========================================================================== */
+const CONFIG = {
+  // ---- 性能与画质 ----
+  fps: 60,                  // 目标帧率：30 / 60 / 120；设为 0 则跟随显示器原生刷新率
+  dprMax: 2,                // 清晰度倍率上限（1~2.5，Retina/2K/4K 建议 2）
+  hideCursor: false,        // 做全屏壁纸时可改为 true 隐藏鼠标
+
+  // ---- 视觉风格与核心光效参数 ----
+  // 可选主题：'moonlight'（清冷月夜青蓝） | 'aurora'（极光碧蓝紫） | 'twilight'（深邃暮蓝金）
+  theme: 'moonlight',
+  WIND: 1.0,                // 全局风动幅度（同时控制草地摇曳与蒲公英风速）
+  BLOOM: 1.0,               // 月亮外晕与全局辉光强度（0.5 ~ 1.6）
+  GLOW_INTENSITY: 1.0,      // 月亮发光与环境光晕强度（0.5 ~ 1.6）
+  timeScale: 1.0,           // 全局动画节奏（0.7 舒缓 ~ 1.3 轻快）
+
+  // ---- 蒲公英比例与独立随机吹散 ----
+  dandelionCount: 4,        // 蒲公英数量（1 ~ 6，默认 4 株）
+  dandelionScale: 0.76,     // 蒲公英整体大小倍率（嫌大调小如 0.65，嫌小调大如 0.9）
+  heroSeedCount: 175,       // 主蒲公英绒伞数量（推荐 140 ~ 210）
+  burstMinInterval: 4.2,    // 单株蒲公英独立吹散的最短间隔（秒）
+  burstMaxInterval: 12.5,   // 单株蒲公英独立吹散的最长间隔（秒）
+  ambientShedRate: 1.0,     // 平时微风零星飘落的频率（0 ~ 2.0）
+  foregroundSeeds: 5,       // 前景飘过的游离绒伞数量
+
+  // ---- 草地与氛围元素 ----
+  enableGrass: true,        // V2 质感草地
+  grassClusterCount: 42,    // 草丛簇数（默认 42，密集且粗细错落）
+  enableMoon: true,         // 第一版月亮效果
+  enableGodRays: true,      // 极淡的月光体积光束
+  enableAurora: true,       // 夜空流动微光雾带
+  enableStars: true,        // 闪烁星空
+  starCount: 155,           // 星星数量
+  enableMeteors: true,      // 偶发流星
+  enableFireflies: true,    // 灵动萤火虫
+  fireflyCount: 32,         // 萤火虫数量
+  enableBokeh: true,        // 极淡前景柔焦光斑
+  bokehCount: 12            // 光斑数量
+};
+
+/* ============================================================================
+ *  色彩主题预设
+ * ========================================================================== */
+const THEMES = {
+  moonlight: {
+    skyTop: '#030b1c',
+    skyMid: '#0b2540',
+    skyLow: '#16465c',
+    skyHorizon: '#215f6a',
+    moonGlow: '#9ce0ff',
+    rayColor: '#98e2ff',
+    auroraA: '#42d4c8',
+    auroraB: '#5a9eff',
+    mistColor: '#5ec8cf',
+    seedPalette: ['#ffd0e2', '#ffe8a8', '#ffd7a3', '#a8fff0', '#c2ecff', '#f2d6ff']
+  },
+  aurora: {
+    skyTop: '#040818',
+    skyMid: '#0d1e42',
+    skyLow: '#16465c',
+    skyHorizon: '#20626a',
+    moonGlow: '#99f7e6',
+    rayColor: '#8df5e4',
+    auroraA: '#3cf2b8',
+    auroraB: '#9d7bff',
+    mistColor: '#66dfd0',
+    seedPalette: ['#b8ffea', '#d6c7ff', '#ffe6b3', '#a6e8ff', '#ffcce6', '#d8ffd6']
+  },
+  twilight: {
+    skyTop: '#08091c',
+    skyMid: '#1a224a',
+    skyLow: '#2b4266',
+    skyHorizon: '#425f75',
+    moonGlow: '#ffd39c',
+    rayColor: '#ffe0b5',
+    auroraA: '#ff9e80',
+    auroraB: '#7aa6ff',
+    mistColor: '#a6c0de',
+    seedPalette: ['#ffe0b2', '#ffc7d4', '#fff0c2', '#c7e6ff', '#e8ccff', '#ffd6a5']
+  }
+};
+
+/* ============================================================================
+ *  主渲染引擎
+ * ========================================================================== */
+(() => {
+  const canvas = document.getElementById('wallpaper');
+  if (CONFIG.hideCursor) canvas.style.cursor = 'none';
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const g = ctx;
+  const palette = THEMES[CONFIG.theme] || THEMES.moonlight;
+
+  const { sin, cos, sqrt, exp, pow, atan2, min, max, floor, PI } = Math;
+  const TAU = PI * 2;
+  const clamp = (v, a = 0, b = 1) => max(a, min(b, v));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, x) => {
+    const u = clamp((x - a) / (b - a));
+    return u * u * (3 - 2 * u);
+  };
+
+  // 兼容 rand() 与 rand(a, b) 两种调用方式
+  let seedVal = 20261220;
+  function rand01() {
+    seedVal = (Math.imul(1664525, seedVal) + 1013904223) >>> 0;
+    return seedVal / 4294967296;
+  }
+  function rand(a, b) {
+    if (a === undefined) return rand01();
+    if (b === undefined) return rand01() * a;
+    return a + (b - a) * rand01();
+  }
+  const list = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+
+  // 离屏柔光与光斑精灵缓存
+  const glowCache = new Map();
+  function getGlowSprite(hex, soft = false) {
+    const key = hex + (soft ? '_s' : '_h');
+    if (glowCache.has(key)) return glowCache.get(key);
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const hctx = c.getContext('2d');
+    const half = size / 2;
+    const grad = hctx.createRadialGradient(half, half, 0, half, half, half);
+    if (soft) {
+      grad.addColorStop(0.0, hex + 'aa');
+      grad.addColorStop(0.35, hex + '48');
+      grad.addColorStop(0.7, hex + '14');
+      grad.addColorStop(1.0, hex + '00');
+    } else {
+      grad.addColorStop(0.0, hex + 'ff');
+      grad.addColorStop(0.12, hex + 'a8');
+      grad.addColorStop(0.28, hex + '44');
+      grad.addColorStop(0.62, hex + '12');
+      grad.addColorStop(1.0, hex + '00');
+    }
+    hctx.fillStyle = grad;
+    hctx.fillRect(0, 0, size, size);
+    glowCache.set(key, c);
+    return c;
+  }
+
+  const bokehCache = new Map();
+  function getBokehSprite(hex) {
+    if (bokehCache.has(hex)) return bokehCache.get(hex);
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const hctx = c.getContext('2d');
+    const half = size / 2;
+    const grad = hctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, hex + '1c');
+    grad.addColorStop(0.68, hex + '14');
+    grad.addColorStop(0.86, hex + '36');
+    grad.addColorStop(0.95, hex + '0e');
+    grad.addColorStop(1.0, hex + '00');
+    hctx.fillStyle = grad;
+    hctx.fillRect(0, 0, size, size);
+    bokehCache.set(hex, c);
+    return c;
+  }
+
+  function glow(x, y, r, hex, alpha = 1, soft = false) {
+    if (alpha <= 0.003 || r <= 0.2) return;
+    const prev = ctx.globalAlpha;
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.drawImage(getGlowSprite(hex, soft), x - r, y - r, r * 2, r * 2);
+    ctx.globalAlpha = prev;
+  }
+
+  function drawDot(x, y, r, color) {
+    if (color) g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, r, 0, TAU);
+    g.fill();
+  }
+
+  // 视口尺寸：同时维护屏幕空间 (W, H, dpr) 与居中逻辑空间 (view.w, view.h, view.scale)
+  let W = window.innerWidth || 1280;
+  let H = window.innerHeight || 720;
+  let dpr = min(CONFIG.dprMax, window.devicePixelRatio || 1);
+  const view = { w: 320, h: 190, scale: 1, pw: 1, ph: 1 };
+  let skyGradient = null;
+  let vignetteGrad = null;
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    W = rect.width;
+    H = rect.height;
+    dpr = min(CONFIG.dprMax, window.devicePixelRatio || 1);
+    canvas.width = max(1, Math.round(W * dpr));
+    canvas.height = max(1, Math.round(H * dpr));
+    view.pw = canvas.width;
+    view.ph = canvas.height;
+    view.scale = min(canvas.width / 640, canvas.height / 380);
+    view.w = canvas.width / view.scale / 2;
+    view.h = canvas.height / view.scale / 2;
+
+    skyGradient = ctx.createLinearGradient(0, 0, 0, H);
+    skyGradient.addColorStop(0.0, palette.skyTop);
+    skyGradient.addColorStop(0.46, palette.skyMid);
+    skyGradient.addColorStop(0.78, palette.skyLow);
+    skyGradient.addColorStop(1.0, palette.skyHorizon);
+
+    const maxR = sqrt(W * W + H * H) * 0.5;
+    vignetteGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, maxR * 0.52, W * 0.5, H * 0.5, maxR * 1.12);
+    vignetteGrad.addColorStop(0, 'rgba(2, 8, 20, 0)');
+    vignetteGrad.addColorStop(1, 'rgba(2, 8, 20, 0.38)');
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ==========================================================================
+   *  1. V2 草地初始化（更密集，且有粗有细的层次感）
+   * ======================================================================== */
+  const grass = [];
+  const clusterCount = CONFIG.grassClusterCount;
+
+  for (let c = 0; c < clusterCount; c++) {
+    const cx = (c + 0.5) / clusterCount + rand(-0.022, 0.022);
+    const base = rand(0.925, 1.035);
+    const blades = floor(rand(5, 12));
+
+    for (let j = 0; j < blades; j++) {
+      const side = rand(-1, 1);
+      const height = rand(0.032, 0.195) * (c % 5 === 0 ? 1.22 : 1);
+      // 粗细有别：约 32% 为细腻嫩草，其余为中等到偏粗的近景草叶
+      const isFine = rand() < 0.34;
+      const width = isFine ? rand(0.45, 1.05) : rand(1.15, 3.05);
+
+      grass.push({
+        x: clamp(cx + side * rand(0.002, 0.026), -0.03, 1.03),
+        base: base + rand(-0.018, 0.018),
+        height,
+        lean: side * rand(0.018, 0.105) + rand(-0.025, 0.025),
+        width,
+        phase: rand(0, TAU),
+        hue: rand(0, 1),
+        depth: rand(0.25, 1),
+        curl: rand(-0.045, 0.045)
+      });
+    }
+  }
+  grass.sort((a, b) => a.depth - b.depth);
+
+  function drawGrass(t) {
+    if (!CONFIG.enableGrass) return;
+    for (const b of grass) {
+      const x = b.x * W;
+      const base = b.base * H;
+      const h = b.height * H;
+
+      const wind = (
+        sin(t * 0.48 + b.phase) +
+        0.35 * sin(t * 0.91 + b.phase * 1.7)
+      ) * CONFIG.WIND;
+
+      const sway = wind * h * 0.16;
+      const tipX = x + b.lean * W * 0.18 + sway;
+      const tipY = base - h;
+      const midX = x + b.lean * W * 0.07 + sway * 0.34;
+      const midY = base - h * 0.48;
+
+      const light = mix(0.18, 0.58, b.hue);
+
+      const c0 = `rgba(${Math.round(17 + 18 * light)},${Math.round(49 + 58 * light)},${Math.round(42 + 34 * light)},${0.55 + b.depth * 0.32})`;
+      const c1 = `rgba(${Math.round(55 + 55 * light)},${Math.round(94 + 65 * light)},${Math.round(65 + 35 * light)},${0.6 + b.depth * 0.3})`;
+
+      const grad = ctx.createLinearGradient(x, base, tipX, tipY);
+      grad.addColorStop(0, c0);
+      grad.addColorStop(0.72, c1);
+      grad.addColorStop(1, `rgba(153,184,128,${0.25 + b.depth * 0.38})`);
+
+      ctx.beginPath();
+      ctx.moveTo(x - b.width * 0.5, base);
+      ctx.quadraticCurveTo(
+        midX - b.width * 0.25,
+        midY,
+        tipX + b.curl * W,
+        tipY
+      );
+      ctx.quadraticCurveTo(
+        midX + b.width * 0.6,
+        midY + h * 0.12,
+        x + b.width * 0.5,
+        base
+      );
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      if (b.depth > 0.78 && b.width > 1.35) {
+        ctx.strokeStyle = 'rgba(180,202,151,0.16)';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(x, base);
+        ctx.quadraticCurveTo(midX, midY, tipX + b.curl * W, tipY);
+        ctx.stroke();
+      }
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 7; i++) {
+      const x = ((i * 0.173 + 0.04) % 1) * W;
+      const y = H * (0.84 + (i % 3) * 0.035);
+      glow(x, y, 13 + (i % 3) * 5, '#c3d7a2', 0.045 * CONFIG.GLOW_INTENSITY, true);
+    }
+    ctx.restore();
+  }
+
+  /* ==========================================================================
+   *  2. 第一版月亮代码 + 可选极淡体积光
+   * ======================================================================== */
+  function drawMoon(t) {
+    const mx = W * 0.755;
+    const my = H * 0.235;
+    const mr = min(W, H) * 0.083;
+
+    if (CONFIG.enableGodRays) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 4; i++) {
+        const spread = -0.78 + i * 0.24 + sin(t * 0.22 + i * 1.6) * 0.03;
+        const rayLen = max(W, H) * 1.35;
+        const rayWidth = min(W, H) * (0.09 + i * 0.04);
+        const ex = mx + cos(PI - spread) * rayLen;
+        const ey = my + sin(PI - spread) * rayLen;
+        const grad = ctx.createLinearGradient(mx, my, ex, ey);
+        const alpha = (0.028 + 0.015 * sin(t * 0.38 + i * 1.9)) * CONFIG.BLOOM;
+        grad.addColorStop(0, palette.rayColor + '36');
+        grad.addColorStop(0.45, palette.rayColor + '10');
+        grad.addColorStop(1, palette.rayColor + '00');
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(ex - rayWidth, ey);
+        ctx.lineTo(ex + rayWidth, ey);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (!CONFIG.enableMoon) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    glow(mx, my, mr * 4.8, '#b9ddff', 0.18 * CONFIG.GLOW_INTENSITY, true);
+    glow(mx, my, mr * 2.25, '#d4eaff', 0.25 * CONFIG.BLOOM, true);
+    ctx.restore();
+
+    const moon = ctx.createRadialGradient(
+      mx - mr * 0.28,
+      my - mr * 0.35,
+      mr * 0.08,
+      mx,
+      my,
+      mr
+    );
+    moon.addColorStop(0, '#fffef2');
+    moon.addColorStop(0.55, '#e7f2f6');
+    moon.addColorStop(1, '#a9c5d9');
+
+    ctx.save();
+    ctx.shadowColor = '#b9ddff';
+    ctx.shadowBlur = mr * 0.42;
+    ctx.fillStyle = moon;
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, TAU);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // 月面纹理
+    ctx.globalAlpha = 0.10;
+    ctx.fillStyle = '#6f91a9';
+    [
+      [-0.28, -0.12, 0.13],
+      [0.22, 0.24, 0.18],
+      [0.1, -0.34, 0.09],
+      [-0.42, 0.34, 0.07]
+    ].forEach(([x, y, r]) => {
+      ctx.beginPath();
+      ctx.arc(mx + x * mr, my + y * mr, r * mr, 0, TAU);
+      ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  /* ==========================================================================
+   *  夜空、极光雾、星空、流星、微尘、萤火虫、光斑
+   * ======================================================================== */
+  const starColors = ['#ffffff', '#d8f1ff', '#ffe9c4', '#b8e0ff'];
+  const stars = list(CONFIG.starCount, () => ({
+    nx: rand(0, 1),
+    ny: rand(0, 0.72),
+    r: pow(rand(), 3.2) * 1.7 + 0.35,
+    phase: rand(0, TAU),
+    speed: rand(0.7, 2.2),
+    color: starColors[floor(rand() * starColors.length)],
+    flare: rand() > 0.90
+  }));
+
+  const meteors = [];
+  let nextMeteorTime = rand(3.5, 8.5);
+
+  const fireflies = list(CONFIG.fireflyCount, () => ({
+    x: rand(-1, 1),
+    y: rand(-0.42, 0.88),
+    vx: rand(0.007, 0.022),
+    phase: rand(0, TAU),
+    blinkSpeed: rand(0.85, 1.9),
+    orbitR: rand(10, 28),
+    size: rand(0.7, 1.6),
+    warm: rand() > 0.38
+  }));
+
+  const bokehOrbs = list(CONFIG.bokehCount, () => ({
+    x: rand(-1.1, 1.1),
+    y: rand(-0.85, 0.95),
+    r: rand(18, 46),
+    speed: rand(0.005, 0.015),
+    phase: rand(0, TAU),
+    alpha: rand(0.055, 0.14),
+    color: palette.seedPalette[floor(rand() * palette.seedPalette.length)]
+  }));
+
+  const dustMotes = list(85, () => ({
+    x: rand(),
+    y: rand(),
+    r: rand(),
+    phase: rand(0, TAU),
+    speed: rand(8, 20)
+  }));
+
+  function drawSkyAndAurora(t) {
+    ctx.fillStyle = skyGradient;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    glow(W * 0.2, H * 0.68, max(W, H) * 0.42, palette.auroraB, 0.11 * CONFIG.GLOW_INTENSITY, true);
+
+    if (CONFIG.enableAurora) {
+      for (let band = 0; band < 3; band++) {
+        const yBase = H * (0.24 + band * 0.11);
+        const grad = ctx.createLinearGradient(0, yBase, W, yBase + H * 0.14);
+        const col = band % 2 === 0 ? palette.auroraA : palette.auroraB;
+        grad.addColorStop(0, col + '00');
+        grad.addColorStop(0.28, col + '14');
+        grad.addColorStop(0.56, col + '1e');
+        grad.addColorStop(0.84, col + '10');
+        grad.addColorStop(1, col + '00');
+
+        ctx.fillStyle = grad;
+        ctx.globalAlpha = (0.36 + 0.15 * sin(t * 0.32 + band * 2.1)) * CONFIG.BLOOM;
+        ctx.beginPath();
+        ctx.moveTo(-10, yBase - 40);
+        for (let i = 0; i <= 24; i++) {
+          const u = i / 24;
+          const x = mix(-10, W + 10, u);
+          const wave = sin(u * 4.4 + t * (0.24 + band * 0.07) + band) * (H * 0.055)
+                     + cos(u * 8.0 - t * 0.18 + band * 1.5) * (H * 0.022);
+          ctx.lineTo(x, yBase + wave);
+        }
+        for (let i = 24; i >= 0; i--) {
+          const u = i / 24;
+          const x = mix(-10, W + 10, u);
+          const wave = sin(u * 4.4 + t * (0.24 + band * 0.07) + band) * (H * 0.055)
+                     + cos(u * 8.0 - t * 0.18 + band * 1.5) * (H * 0.022);
+          ctx.lineTo(x, yBase + wave + H * (0.11 + band * 0.035));
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // 底部柔和月光地雾
+    const mistGrad = ctx.createLinearGradient(0, H * 0.66, 0, H);
+    mistGrad.addColorStop(0, palette.mistColor + '00');
+    mistGrad.addColorStop(0.7, palette.mistColor + '14');
+    mistGrad.addColorStop(1, palette.mistColor + '26');
+    ctx.fillStyle = mistGrad;
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(0, H * 0.66, W, H * 0.34);
+    ctx.restore();
+  }
+
+  function drawStarsAndMeteors(t, dt) {
+    if (CONFIG.enableStars) {
+      for (const s of stars) {
+        const sx = s.nx * W;
+        const sy = s.ny * H;
+        const twinkle = 0.22 + 0.78 * pow(0.5 + 0.5 * sin(t * s.speed + s.phase), 2);
+        ctx.globalAlpha = twinkle * 0.84;
+        drawDot(sx, sy, s.r, s.color);
+        if (s.flare && twinkle > 0.74) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const len = s.r * 4.8 * twinkle;
+          ctx.strokeStyle = s.color;
+          ctx.lineWidth = 0.65;
+          ctx.globalAlpha = twinkle * 0.42;
+          ctx.beginPath();
+          ctx.moveTo(sx - len, sy); ctx.lineTo(sx + len, sy);
+          ctx.moveTo(sx, sy - len); ctx.lineTo(sx, sy + len);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (CONFIG.enableMeteors) {
+      nextMeteorTime -= dt;
+      if (nextMeteorTime <= 0) {
+        nextMeteorTime = rand(5.5, 13.5);
+        meteors.push({
+          x: rand(W * 0.25, W * 0.96),
+          y: rand(H * 0.04, H * 0.34),
+          vx: rand(-520, -340),
+          vy: rand(170, 270),
+          life: 0,
+          maxLife: rand(0.68, 1.15),
+          len: rand(75, 140)
+        });
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = meteors.length - 1; i >= 0; i--) {
+        const m = meteors[i];
+        m.life += dt;
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+        if (m.life >= m.maxLife) {
+          meteors.splice(i, 1);
+          continue;
+        }
+        const fade = smooth(0, 0.14, m.life) * (1 - smooth(0.55, 1, m.life / m.maxLife));
+        const speed = sqrt(m.vx * m.vx + m.vy * m.vy);
+        const tx = m.x - (m.vx / speed) * m.len;
+        const ty = m.y - (m.vy / speed) * m.len;
+        const grad = ctx.createLinearGradient(m.x, m.y, tx, ty);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.28, palette.moonGlow + 'aa');
+        grad.addColorStop(1, palette.moonGlow + '00');
+        ctx.globalAlpha = fade * 0.88;
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(m.x, m.y);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        glow(m.x, m.y, 9, '#ffffff', fade * 0.82, false);
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawDustMotes(t) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (const d of dustMotes) {
+      const dx = ((d.x * 2 * view.w + t * d.speed * CONFIG.WIND) % (2 * view.w + 40)) - view.w - 20;
+      const dy = d.y * 2 * view.h - view.h + 14 * cos(t * 0.45 + d.phase);
+      const a = (0.16 + 0.15 * sin(d.phase + t * 1.1)) * CONFIG.GLOW_INTENSITY;
+      glow(dx, dy, d.r * d.r * 8.5 + 1.6, d.r > 0.72 ? '#ffd99e' : '#b2ecff', a, false);
+    }
+    g.restore();
+  }
+
+  function drawFireflies(t, dt) {
+    if (!CONFIG.enableFireflies) return;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (const f of fireflies) {
+      f.x += f.vx * dt * CONFIG.WIND;
+      if (f.x > 1.12) f.x = -1.12;
+      const fx = f.x * view.w + cos(t * 0.62 + f.phase) * f.orbitR;
+      const fy = f.y * view.h + sin(t * 0.88 + f.phase * 1.3) * (f.orbitR * 0.65);
+      const pulse = pow(0.5 + 0.5 * sin(t * f.blinkSpeed + f.phase), 3);
+      if (pulse < 0.04) continue;
+      const col = f.warm ? '#ffe18c' : '#96ffea';
+      glow(fx, fy, f.size * 10 * (0.6 + 0.5 * pulse), col, pulse * 0.8 * CONFIG.GLOW_INTENSITY, false);
+      g.globalAlpha = pulse;
+      drawDot(fx, fy, f.size * 0.78, '#ffffff');
+    }
+    g.restore();
+    g.globalAlpha = 1;
+  }
+
+  function drawBokeh(t) {
+    if (!CONFIG.enableBokeh) return;
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (const b of bokehOrbs) {
+      const bx = (((b.x + 1.2 + t * b.speed * CONFIG.WIND) % 2.4) - 1.2) * view.w;
+      const by = b.y * view.h + sin(t * 0.3 + b.phase) * 18;
+      const pulse = 0.72 + 0.28 * sin(t * 0.58 + b.phase);
+      g.globalAlpha = b.alpha * pulse * CONFIG.BLOOM;
+      g.drawImage(getBokehSprite(b.color), bx - b.r, by - b.r, b.r * 2, b.r * 2);
+    }
+    g.restore();
+    g.globalAlpha = 1;
+  }
+
+  /* ==========================================================================
+   *  3. 蒲公英群落（默认 4 株，完全独立随机的局部阵风 + 偶发轻拂）
+   * ======================================================================== */
+  function baseWind(t, phase = 0) {
+    const ws = CONFIG.WIND;
+    return (
+      0.66 * sin(t * 1.32 * ws + phase - 0.5) +
+      0.26 * sin(t * 2.42 * ws + phase * 1.2 + 1.1) +
+      0.08 * sin(t * 4.05 * ws + phase * 0.7)
+    );
+  }
+
+  // 4 株默认布局错落有致，留出右上月亮与大片夜空舞台
+  const DANDELION_SLOTS = [
+    { x: -125, y: 24,  scale: 1.00, depth: 1.00, rootDx: -40, density: 1.00 }, // 1. 主角（左中前景）
+    { x: -232, y: 66,  scale: 0.70, depth: 0.76, rootDx: -28, density: 0.68 }, // 2. 左侧伴生中景
+    { x: -16,  y: 78,  scale: 0.62, depth: 0.66, rootDx: -18, density: 0.62 }, // 3. 中下中景
+    { x: 108,  y: 94,  scale: 0.48, depth: 0.44, rootDx: -10, density: 0.48 }, // 4. 右下远景
+    { x: -175, y: 102, scale: 0.42, depth: 0.36, rootDx: -12, density: 0.40 }, // 5. 左中远景
+    { x: 205,  y: 108, scale: 0.38, depth: 0.30, rootDx: -8,  density: 0.36 }  // 6. 极右远景
+  ];
+
+  function createSeed(index, total) {
+    const y = 1 - (2 * (index + 0.5)) / total;
+    const phi = index * 2.399963229728653 + (rand() - 0.5) * 0.08;
+    const r = sqrt(max(0, 1 - y * y));
+    const radius = 1.12 * (0.92 + rand() * 0.15);
+    const phase = rand(0, TAU);
+    const colorIdx = floor(rand() * palette.seedPalette.length);
+    const cap = 0.152 * (0.82 + rand() * 0.42);
+    const rayCount = 10;
+    const rays = list(rayCount, k => {
+      const a = (k * TAU) / rayCount + phase;
+      const len = cap * (0.88 + 0.12 * sin(k * 3.7));
+      return [cos(a) * len, sin(a) * len];
+    });
+    return {
+      phi, r, y, radius, phase, colorIdx, cap, rays,
+      state: 'attached', // 'attached' | 'queued' | 'flying' | 'regrowing'
+      launchDelay: 0,
+      launchBoost: 1,
+      age: 0,
+      regrowT: 1,
+      fx: 0, fy: 0, fz: 0,
+      vx: 0, vy: 0, vz: 0,
+      angle: 0,
+      spin: rand(-0.9, 0.9),
+      liftBias: rand(-18, 26),
+      swirlFreq: rand(1.5, 2.9),
+      canDetach: index >= floor(total * 0.16),
+      cooldown: 0
+    };
+  }
+
+  const activeCount = clamp(Math.round(CONFIG.dandelionCount), 1, DANDELION_SLOTS.length);
+  // 初始触发时间打散，避免开场同时齐刷刷吹散
+  const initialBurstSchedule = [1.4, 5.2, 8.8, 3.3, 10.6, 6.9];
+
+  const dandelions = DANDELION_SLOTS.slice(0, activeCount)
+    .sort((a, b) => a.depth - b.depth)
+    .map((slot, idx) => {
+      const finalScale = slot.scale * CONFIG.dandelionScale;
+      const count = max(42, Math.round(CONFIG.heroSeedCount * slot.density));
+      return {
+        ...slot,
+        id: idx,
+        scale: finalScale,
+        phase: rand(0, TAU),
+        rotSpeed: rand(0.052, 0.084) * (rand() > 0.5 ? 1 : -1),
+        headRadius: 62 * finalScale,
+        // 每株蒲公英独立维护自己的局部风脉冲与倒计时，彻底打破同步重复感
+        nextBurstIn: initialBurstSchedule[idx % initialBurstSchedule.length] + rand(-0.4, 0.9),
+        localGusts: [], // { age, strength }
+        seeds: list(count, i => createSeed(i, count))
+      };
+    });
+
+  // 前景游离绒伞
+  const fgSeeds = list(CONFIG.foregroundSeeds, i => {
+    const geom = createSeed(i, max(1, CONFIG.foregroundSeeds));
+    return {
+      ...geom,
+      progress: rand(),
+      yBase: rand(-0.75, 0.62),
+      speed: rand(0.025, 0.046),
+      scale: rand(0.84, 1.12) * CONFIG.dandelionScale,
+      amp: rand(14, 30)
+    };
+  });
+
+  function drawPlume(p, x, y, z, dir, alpha, loose, headScale, depthFactor) {
+    if (alpha <= 0.01) return;
+    const size = 60 * headScale * (1 + 0.15 * z);
+    const angle = dir + PI * 0.5;
+    const dx = cos(angle);
+    const dy = sin(angle);
+    const front = clamp(z * 0.45 + 0.62);
+    const colorHex = palette.seedPalette[p.colorIdx];
+    const ax = x - 0.1 * size * dx;
+    const ay = y - 0.1 * size * dy;
+
+    // 1. 绒毛伞盖
+    g.globalAlpha = alpha * (0.22 + front * 0.48) * (0.55 + 0.45 * depthFactor);
+    g.strokeStyle = depthFactor > 0.6 ? '#e8fbff' : '#a8d8ee';
+    g.lineWidth = (0.34 + front * 0.34) * (0.65 + 0.35 * headScale);
+    g.beginPath();
+    for (const [u, w] of p.rays) {
+      g.moveTo(ax, ay);
+      for (let j = 1; j <= 3; j++) {
+        const v = j / 3;
+        const tangent = u * v;
+        const axial = 0.1 * v - 0.1 + 0.028 * sin(v * PI) + w * z * 0.68 * v;
+        g.lineTo(x + size * (dx * axial - dy * tangent), y + size * (dy * axial + dx * tangent));
+      }
+    }
+    g.stroke();
+
+    // 2. 脱离后的果喙与暖金瘦果
+    if (loose) {
+      const bx = x - 0.32 * size * dx;
+      const by = y - 0.32 * size * dy;
+      const cx = x - 0.39 * size * dx;
+      const cy = y - 0.39 * size * dy;
+      g.globalAlpha = alpha * (0.48 + front * 0.44);
+      g.strokeStyle = '#edf9ff';
+      g.lineWidth = 0.55 * headScale;
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.lineTo(bx, by);
+      g.stroke();
+
+      g.strokeStyle = '#ffe5ad';
+      g.lineWidth = 1.45 * headScale;
+      g.beginPath();
+      g.moveTo(bx, by);
+      g.lineTo(cx, cy);
+      g.stroke();
+    }
+
+    // 3. 伞尖亮点与柔光
+    g.globalAlpha = alpha * (0.45 + front * 0.55) * (0.6 + 0.4 * depthFactor);
+    drawDot(ax, ay, (0.52 + front * 0.62) * (0.7 + 0.3 * headScale), colorHex);
+
+    if (front > 0.62 || loose) {
+      const glowR = (loose ? 8.2 : 6.4) * headScale;
+      glow(ax, ay, glowR, colorHex, alpha * (loose ? 0.56 : 0.40) * depthFactor * CONFIG.GLOW_INTENSITY, false);
+    }
+  }
+
+  // 为单株蒲公英触发一次“随机强度、随机比例”的自然吹散
+  function triggerLocalBurst(d) {
+    // 随机决定这次是“轻拂一小簇(22%~42%)”还是“明显吹散一大片(55%~82%)”
+    const isStrong = rand() < 0.52;
+    const ratio = isStrong ? rand(0.55, 0.84) : rand(0.20, 0.42);
+    const strength = isStrong ? rand(0.85, 1.25) : rand(0.42, 0.72);
+    const spreadDuration = isStrong ? rand(0.95, 1.55) : rand(0.55, 1.15);
+
+    d.localGusts.push({ age: 0, strength });
+
+    // 给一个随机的迎风偏向角度，让每次吹散的剥离区域都不尽相同
+    const windBiasOffset = rand(-0.6, 0.6);
+    for (const p of d.seeds) {
+      if (p.state !== 'attached' || !p.canDetach) continue;
+      // 偏向某一侧先剥离，更有真实风吹过的局部层次
+      const localChance = clamp(ratio * (0.75 + 0.45 * clamp(p.y * windBiasOffset + 0.55, 0, 1)), 0.08, 0.94);
+      if (rand() < localChance) {
+        p.state = 'queued';
+        p.launchDelay = pow(rand(), 0.85) * spreadDuration;
+        p.launchBoost = strength * rand(0.78, 1.26);
+      }
+    }
+  }
+
+  function launchSeed(p, anchorX, anchorY, z, anchorDir, rx, scale, boost) {
+    p.state = 'flying';
+    p.age = 0;
+    p.fx = anchorX;
+    p.fy = anchorY;
+    p.fz = z;
+    const pop = (46 + 42 * boost) * scale;
+    p.vx = rx * pop + (56 + 56 * boost) * CONFIG.WIND;
+    p.vy = -p.y * pop - (22 + rand(4, 28));
+    p.vz = rand(-0.35, 0.45);
+    p.angle = anchorDir;
+  }
+
+  function updateAndDrawDandelion(d, t, dt) {
+    // 独立倒计时：每株按自己的随机节奏迎接清风
+    d.nextBurstIn -= dt;
+    if (d.nextBurstIn <= 0) {
+      // 确保花球上至少还有一定数量附着种子时才触发明显吹散
+      let attachedCount = 0;
+      for (const p of d.seeds) {
+        if (p.state === 'attached' && p.canDetach) attachedCount++;
+      }
+      if (attachedCount > d.seeds.length * 0.28) {
+        triggerLocalBurst(d);
+      }
+      d.nextBurstIn = rand(CONFIG.burstMinInterval, CONFIG.burstMaxInterval);
+    }
+
+    // 计算该株当前的局部阵风弯曲度
+    let localGust = 0;
+    for (let i = d.localGusts.length - 1; i >= 0; i--) {
+      const lg = d.localGusts[i];
+      lg.age += dt;
+      if (lg.age > 4.2) {
+        d.localGusts.splice(i, 1);
+        continue;
+      }
+      const env = smooth(0, 0.24, lg.age) * exp(-1.18 * lg.age);
+      const elastic = 1.0 + 0.34 * sin(lg.age * 6.5) * exp(-0.9 * lg.age);
+      localGust += lg.strength * env * elastic;
+    }
+
+    const wx = baseWind(t, d.phase);
+    const sway = wx * (7.2 * d.scale) + localGust * (21 * d.scale);
+    const hx = d.x + sway;
+    const hy = d.y + 3.5 * d.scale * sin(t * 1.85 + d.phase) + localGust * (6.0 * d.scale);
+
+    const rootX = d.x + d.rootDx;
+    const rootY = view.h + 18;
+    const bx = (wx * 11 + localGust * 17) * d.scale;
+    const secondary = sin(t * 2.25 + d.phase) * 2.6 * d.scale;
+    const tilt = (0.14 * wx + 0.26 * localGust) * d.scale;
+
+    // 1. 双层受光细茎
+    g.lineCap = 'round';
+    g.globalAlpha = 0.48 + 0.52 * d.depth;
+    for (let pass = 0; pass < 2; pass++) {
+      g.beginPath();
+      g.strokeStyle = pass
+        ? (d.depth > 0.6 ? '#c9efd3' : '#80b5b8')
+        : (d.depth > 0.6 ? '#4e837c' : '#2d5866');
+      g.lineWidth = (pass ? 1.2 : 3.0) * d.scale;
+      for (let i = 0; i <= 30; i++) {
+        const u = i / 30;
+        const follow = u * u * (3 - 2 * u);
+        const bow = 15 * u * u * (1 - u) * (1 - u);
+        const wave = bow * (2 * u - 1) * 2;
+        const tip = u * u * (u - 1);
+        const sx = rootX + (hx - rootX) * follow + bx * bow + secondary * wave + (rootY - hy) * tilt * tip + pass * 0.65 * d.scale;
+        const sy = rootY - (rootY - hy) * u;
+        if (i === 0) g.moveTo(sx, sy);
+        else g.lineTo(sx, sy);
+      }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+
+    // 花球柔光外晕
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    glow(hx, hy, 88 * d.scale, palette.moonGlow, 0.20 * d.depth * CONFIG.BLOOM, true);
+    g.restore();
+
+    // 2. 更新种子状态与 3D 排序
+    const rot = t * d.rotSpeed * TAU + d.phase;
+    const renderList = [];
+
+    for (const p of d.seeds) {
+      const a = p.phi + rot;
+      const rx = p.r * cos(a);
+      const z = p.r * sin(a);
+      const rad = d.headRadius * p.radius;
+      const anchorX = hx + rx * rad;
+      const anchorY = hy - p.y * rad;
+      const anchorDir = atan2(-p.y, rx) - PI * 0.5;
+
+      if (p.state === 'attached') {
+        p.cooldown = max(0, p.cooldown - dt);
+        if (p.canDetach && p.cooldown <= 0) {
+          const ambientChance = 0.020 * CONFIG.ambientShedRate * dt;
+          if (rand() < ambientChance) {
+            launchSeed(p, anchorX, anchorY, z, anchorDir, rx, d.scale, 0.55);
+          }
+        }
+        renderList.push({ p, mode: 'attached', x: anchorX, y: anchorY, z, dir: anchorDir, fade: 1, rx });
+      } else if (p.state === 'queued') {
+        p.launchDelay -= dt;
+        if (p.launchDelay <= 0) {
+          launchSeed(p, anchorX, anchorY, z, anchorDir, rx, d.scale, p.launchBoost);
+          renderList.push({ p, mode: 'flying', x: p.fx, y: p.fy, z: p.fz, dir: p.angle, fade: 1, rx });
+        } else {
+          renderList.push({ p, mode: 'attached', x: anchorX, y: anchorY, z, dir: anchorDir, fade: 1, rx });
+        }
+      } else if (p.state === 'flying') {
+        p.age += dt;
+        const localW = baseWind(t, p.phase * 0.35) + localGust * 0.85;
+        const targetVx = (64 + 32 * localW + p.liftBias * 0.5) * CONFIG.WIND;
+        const targetVy = (-22 + p.liftBias + 25 * sin(p.age * p.swirlFreq + p.phase)) * CONFIG.WIND;
+        const drag = 1 - exp(-dt * 1.35);
+        p.vx = mix(p.vx, targetVx, drag);
+        p.vy = mix(p.vy, targetVy, drag);
+        p.fx += p.vx * dt;
+        p.fy += p.vy * dt;
+        p.fz = clamp(p.fz + p.vz * dt * exp(-p.age * 0.45), -0.9, 1.15);
+
+        const targetAngle = -PI - 0.24 + 0.38 * sin(p.age * 2.1 + p.phase) + p.spin * 0.28;
+        p.angle = mix(p.angle, targetAngle, 1 - exp(-dt * 2.8));
+
+        const fadeOut = 1 - smooth(3.6, 5.4, p.age);
+        const outOfBounds = p.fx > view.w + 90 || p.fy < -view.h - 90 || p.fy > view.h + 90;
+        if (fadeOut <= 0.01 || outOfBounds) {
+          p.state = 'regrowing';
+          p.regrowT = 0;
+        } else {
+          renderList.push({ p, mode: 'flying', x: p.fx, y: p.fy, z: p.fz, dir: p.angle, fade: fadeOut, rx });
+        }
+      } else if (p.state === 'regrowing') {
+        p.regrowT += dt * rand(0.32, 0.48);
+        if (p.regrowT >= 1) {
+          p.state = 'attached';
+          p.regrowT = 1;
+          p.cooldown = rand(1.8, 4.5);
+        }
+        const f = smooth(0, 1, p.regrowT);
+        renderList.push({ p, mode: 'attached', x: anchorX, y: anchorY, z, dir: anchorDir, fade: f, rx });
+      }
+    }
+
+    renderList.sort((a, b) => a.z - b.z);
+
+    // 3. 球体内部放射细丝
+    for (const item of renderList) {
+      if (item.mode !== 'attached' || item.fade <= 0.02) continue;
+      const { p, x, y, z, fade, rx } = item;
+      const bend = sin(t * 2.1 + p.phase) * 0.024 * d.headRadius;
+      g.globalAlpha = fade * (0.18 + 0.25 * (z * 0.5 + 0.5)) * (0.52 + 0.48 * d.depth);
+      g.strokeStyle = '#d4f0ff';
+      g.lineWidth = (0.42 + 0.16 * (z + 1)) * d.scale;
+      g.beginPath();
+      g.moveTo(hx + rx * 3.5 * d.scale, hy - p.y * 3.5 * d.scale);
+      for (let k = 1; k <= 6; k++) {
+        const u = k / 6;
+        const f = sin(u * PI) * bend;
+        g.lineTo(mix(hx, x, u) + p.y * f, mix(hy, y, u) + rx * f);
+      }
+      g.stroke();
+    }
+
+    // 4. 温暖花托核心
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    glow(hx, hy, 20 * d.scale, '#ffe2a6', 0.85 * d.depth * CONFIG.GLOW_INTENSITY, false);
+    g.restore();
+    g.globalAlpha = 0.65 + 0.35 * d.depth;
+    drawDot(hx, hy, 3.0 * d.scale, '#fff4de');
+
+    // 5. 所有绒伞
+    for (const item of renderList) {
+      drawPlume(item.p, item.x, item.y, item.z, item.dir, item.fade, item.mode === 'flying', d.scale, d.depth);
+    }
+    g.globalAlpha = 1;
+  }
+
+  function drawForegroundSeeds(t, dt) {
+    for (const s of fgSeeds) {
+      s.progress = (s.progress + dt * s.speed * CONFIG.WIND) % 1;
+      const k = s.progress;
+      const x = mix(-view.w - 60, view.w + 70, k);
+      const y = s.yBase * view.h - 32 * k + s.amp * sin(t * 1.15 + s.phase);
+      const dir = -PI - 0.32 + 0.34 * sin(t * 1.3 + s.phase);
+      const alpha = 0.84 * smooth(0, 0.12, k) * (1 - smooth(0.86, 1, k));
+      drawPlume(s, x, y, 0.85, dir, alpha, true, s.scale, 1.0);
+    }
+    g.globalAlpha = 1;
+  }
+
+  /* ==========================================================================
+   *  主渲染循环与精准帧率控制
+   * ======================================================================== */
+  let simTime = 0;
+
+  function renderFrame(dt) {
+    const scaledDt = dt * CONFIG.timeScale;
+    simTime += scaledDt;
+    const t = simTime;
+
+    // ---- A. 屏幕空间背景层（夜空、极光、星空、流星、第一版月亮） ----
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawSkyAndAurora(t);
+    drawStarsAndMeteors(t, scaledDt);
+    drawMoon(t);
+
+    // ---- B. 居中逻辑空间层（微尘、4株独立动态蒲公英） ----
+    ctx.setTransform(view.scale, 0, 0, view.scale, view.pw / 2, view.ph / 2);
+    drawDustMotes(t);
+    for (const d of dandelions) {
+      updateAndDrawDandelion(d, t, scaledDt);
+    }
+
+    // ---- C. 屏幕空间前景草地（V2 密集粗细错落草丛自然遮挡花茎底部） ----
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawGrass(t);
+
+    // ---- D. 居中逻辑空间前景氛围（萤火虫、前景飘浮绒伞、柔焦光斑） ----
+    ctx.setTransform(view.scale, 0, 0, view.scale, view.pw / 2, view.ph / 2);
+    drawFireflies(t, scaledDt);
+    drawForegroundSeeds(t, scaledDt);
+    drawBokeh(t);
+
+    // ---- E. 柔和电影暗角 ----
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = vignetteGrad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  let lastTime = 0;
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (document.hidden) {
+      lastTime = now;
+      return;
+    }
+    if (!lastTime) {
+      lastTime = now;
+      renderFrame(0.016);
+      return;
+    }
+
+    const targetFps = CONFIG.fps;
+    if (targetFps > 0) {
+      const frameInterval = 1000 / targetFps;
+      const elapsed = now - lastTime;
+      if (elapsed < frameInterval - 0.5) return;
+      const dt = clamp(elapsed * 0.001, 0, 0.05);
+      lastTime = now - (elapsed % frameInterval);
+      renderFrame(dt);
+    } else {
+      const dt = clamp((now - lastTime) * 0.001, 0, 0.05);
+      lastTime = now;
+      renderFrame(dt);
+    }
+  }
+
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
