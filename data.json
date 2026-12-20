@@ -1,6 +1,6 @@
 {
-  "count": 16,
-  "updatedAt": "2026-12-20T11:42:30.843Z",
+  "count": 17,
+  "updatedAt": "2026-12-20T11:56:47.586Z",
   "tags": [
     "星空宇宙",
     "极简深邃",
@@ -274,6 +274,20 @@
       ],
       "fileCount": 15,
       "totalSize": 627601
+    },
+    {
+      "name": "璀璨星空 · 动态壁纸",
+      "path": "starry-sky-wallpaper-v2",
+      "desc": "璀璨星空 · 动态壁纸",
+      "tags": [
+        "星空宇宙"
+      ],
+      "author": "Community",
+      "files": [
+        "index.html"
+      ],
+      "fileCount": 1,
+      "totalSize": 31488
     }
   ]
 }
